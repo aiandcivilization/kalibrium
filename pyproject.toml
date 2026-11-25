@@ -1,0 +1,80 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ml-tool"
+version = "0.1.0"
+description = "ML project manager: scaffold, dataset versions and diffs, config versions, run/checkpoint tracking (SQLite), metrics, calibration, conformal prediction, charts"
+readme = "README.md"
+requires-python = ">=3.12,<3.15"
+dependencies = [
+    "cli-common",
+    "matplotlib",
+    "numba>=0.68.1",
+    "numpy",
+    "pandas",
+    "pyarrow",
+    "pydantic>=2.7",
+    "python-toon",
+    "pyyaml",
+    "scikit-learn",
+    "scipy",
+    "typer",
+]
+
+[project.optional-dependencies]
+# Hugging Face Hub push/pull. Opt-in so the tool's core stays lean.
+hub = ["huggingface_hub>=0.30"]
+
+[project.scripts]
+ml-cli = "ml_tool.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+# A built wheel must carry the store schema, the project templates and the
+# bundled Inter faces (with their OFL licence): the plots resolve them at import.
+ml_tool = ["sql/*.sql", "templates/**/*", "fonts/*.ttf", "fonts/OFL.txt", "vendor/**/LICENSE"]
+
+[tool.uv.sources]
+cli-common = { path = "../cli_common", editable = true }
+
+[tool.god-tier-cli]
+# The dispatcher passes these extras to `uv sync`, so an auto-heal re-sync
+# never strips the Hugging Face Hub capability installed by hand.
+extras = ["hub"]
+
+[tool.uv]
+constraint-dependencies = [
+    "annotated-doc==0.0.5",
+    "annotated-types==0.8.0",
+    "fonttools==4.68.0",
+    "markdown-it-py==4.2.0",
+    "matplotlib==3.11.2",
+    "narwhals==2.28.0",
+    "numpy==2.5.4",
+    "packaging==26.3",
+    "pandas==3.1.1",
+    "pillow==12.3.0",
+    "pyarrow==26.0.1",
+    "pydantic==2.14.3",
+    "pydantic-core==2.50.4",
+    "pygments==2.21.0",
+    "python-toon==0.2.0",
+    "rapidfuzz==3.14.6",
+    "rich==15.0.0",
+    "scipy==1.18.1",
+    "typer==0.27.3",
+    "typing-extensions==4.16.0",
+    "typing-inspection==0.4.4",
+]
