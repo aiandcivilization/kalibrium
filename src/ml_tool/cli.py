@@ -37,7 +37,7 @@ from ml_tool.commands.study import (
 
 install_toon_help_patch(
     "ml-cli",
-    "Manage one ML study end to end: scaffold the project with one folder per experiment (config, results, checkpoints, graphs), split a dataset into train/valid/test (explicit sources, random or temporal holdout by percentage), commit and diff immutable dataset and config versions, track runs and checkpoints inside the experiment, compute classification, calibration, conformal and quantile metrics from a CSV on the test split, read the numeric results as TOON reports, render confusion (recall + precision), reliability, coverage, learning-curve, leaderboard and checkpoint-benchmark charts into the experiment graphs folder, and publish dataset versions and checkpoints to private Hugging Face Hub repositories. Not for training a model: that stays in the project's src/train.py or experiments/NN_*; not for generic dataframe SQL: that is excel-cli",
+    "Manage one ML study end to end: scaffold the project with one folder per experiment (config, results, checkpoints, graphs), split a dataset into train/valid/test (explicit sources, random or temporal holdout by percentage), commit and diff immutable dataset and config versions, track runs and checkpoints inside the experiment, compute classification, calibration, conformal and quantile metrics from a CSV on the test split, inspect GPU kernels/backends/class parameters, run accelerated encoder inference (LoRA merge_and_unload, torchao, torch.compile, FlashAttention), read numeric results as TOON reports, render charts, and publish dataset versions and checkpoints to Hugging Face Hub. Not for training a model: that stays in the project's src/train.py or experiments/NN_*; not for generic dataframe SQL: that is excel-cli",
 )
 
 app = typer.Typer(
@@ -114,7 +114,13 @@ COMMAND_GROUPS: dict[str, tuple[str, list[str]]] = {
     ),
     "technique": (
         "Interchangeable techniques & inference",
-        ["technique list", "technique show", "predict"],
+        [
+            "technique list",
+            "technique show",
+            "technique probe",
+            "technique params",
+            "predict",
+        ],
     ),
     "metrics": ("Metrics", ["metrics compute", "metrics compare"]),
     "calibration": ("Calibration", ["calibrate report"]),
@@ -174,9 +180,11 @@ INTENT_HINTS: dict[str, str] = {
     "hub pull-ckpt": "download checkpoint folder from huggingface hub verify manifest import",
     "hub list": "list huggingface hub repo files datasets checkpoints versions dates",
     "hub tags": "list huggingface hub repo tags branches git refs",
-    "technique list": "list interchangeable losses heads optimizers fine-tuning regularization thresholds techniques",
+    "technique list": "list interchangeable losses heads optimizers fine-tuning regularization thresholds attention acceleration techniques",
     "technique show": "describe technique arxiv paper github graph defaults",
-    "predict": "score csv texts trained encoder checkpoint thresholds probabilities",
+    "technique probe": "inspect cuda compute capability bf16 fp8 installed kernels flash_attn torchao liger quack",
+    "technique params": "inspect python class constructor parameters types defaults docstrings",
+    "predict": "score csv texts trained encoder checkpoint lora merge torchao quantize compile flash attention",
     "metrics compute": "classification metrics accuracy f1 qwk confusion proba group csv",
     "metrics compare": "paired bootstrap compare two prediction columns delta ci p-value",
     "calibrate report": "calibration ece mce brier reliability diagram overconfidence",

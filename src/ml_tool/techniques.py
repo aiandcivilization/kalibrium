@@ -13,6 +13,7 @@ imports torch, so ``ml-cli technique list`` stays fast in bare environments.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import inspect
 from typing import Any
 
 KINDS: tuple[str, ...] = (
@@ -23,6 +24,8 @@ KINDS: tuple[str, ...] = (
     "regularization",
     "threshold",
     "hyperparameter-tuning",
+    "attention",
+    "acceleration",
 )
 
 
@@ -527,6 +530,112 @@ TECHNIQUES: tuple[Technique, ...] = (
             "stochastic_mace": False,
         },
     ),
+    # -- attention backends ---------------------------------------------
+    Technique(
+        slug="flash-attention-2",
+        name="FlashAttention-2 (IO-aware exact attention)",
+        kind="attention",
+        summary="Exact tiled attention on Ampere/Ada GPUs cutting HBM traffic and doubling throughput over baseline attention.",
+        source="arXiv:2307.08691; https://github.com/Dao-AILab/flash-attention",
+        default_params={"backend": "flash_attention_2", "fallback": "sdpa"},
+    ),
+    Technique(
+        slug="flash-attention-3",
+        name="FlashAttention-3 (Hopper async TMA + warp specialization)",
+        kind="attention",
+        summary="Asynchronous TMA + WGMMA attention for H100/H200 GPUs; fetch precompiled via huggingface/kernels Hub.",
+        source="arXiv:2407.08608; https://huggingface.co/kernels-community/flash-attn3",
+        default_params={
+            "backend": "kernels-community/flash-attn3",
+            "fallback": "sdpa",
+            "use_kernels_hub": True,
+        },
+    ),
+    Technique(
+        slug="flash-attention-4",
+        name="FlashAttention-4 (CuTe-DSL Blackwell/Hopper)",
+        kind="attention",
+        summary="Pure-Python CuTe-DSL attention kernel exploiting Blackwell tcgen05/TMEM and fast compilation (flash_attn.cute).",
+        source="https://github.com/Dao-AILab/flash-attention (flash-attn-4)",
+        default_params={
+            "backend": "kernels-community/flash-attn4",
+            "fallback": "sdpa",
+            "use_kernels_hub": True,
+        },
+    ),
+    # -- training & inference acceleration -----------------------------
+    Technique(
+        slug="padding-free-flattening",
+        name="Padding-free sequence packing (DataCollatorWithFlattening)",
+        kind="acceleration",
+        summary="Concatenates variable-length batch items without <pad> tokens using FlashAttention varlen cu_seqlens (1.5x-2x faster training).",
+        source="https://huggingface.co/docs/transformers/main_classes/data_collator#transformers.DataCollatorWithFlattening",
+        default_params={"padding_free": True, "return_flash_attn_kwargs": True},
+    ),
+    Technique(
+        slug="liger-kernel",
+        name="Liger-Kernel (fused Triton Transformer ops)",
+        kind="acceleration",
+        summary="Drop-in Triton kernels for RMSNorm, RoPE, SwiGLU and fused cross-entropy (~15-20% throughput gain, up to 60% less VRAM).",
+        source="arXiv:2410.10989; https://github.com/linkedin/Liger-Kernel",
+        default_params={"kernel_suite": "liger"},
+    ),
+    Technique(
+        slug="quack-kernels",
+        name="QuACK (CuTe-DSL memory-bound kernels)",
+        kind="acceleration",
+        summary="Pure-Python CuTe-DSL kernels for RMSNorm, LayerNorm and CrossEntropy outperforming Triton/torch.compile on H100.",
+        source="https://github.com/Dao-AILab/quack",
+        default_params={"kernel_suite": "quack"},
+    ),
+    Technique(
+        slug="torchao-fp8-training",
+        name="TorchAO Float8 training (rowwise scaling)",
+        kind="acceleration",
+        summary="Converts backbone nn.Linear layers to Float8Linear with rowwise scaling on Hopper/Blackwell while keeping heads/LoRA in BF16/FP32.",
+        source="https://github.com/pytorch/ao/tree/main/torchao/float8",
+        default_params={"fp8_training": True, "fp8_recipe": "rowwise"},
+    ),
+    Technique(
+        slug="torchao-int8-wo",
+        name="TorchAO Int8 Weight-Only quantization",
+        kind="acceleration",
+        summary="Symmetric per-channel Int8 linear weight quantization (~2x memory reduction), ideal composed with torch.compile for deployment.",
+        source="https://github.com/pytorch/ao (Int8WeightOnlyConfig)",
+        default_params={"quantization": "int8_wo", "merge_lora": True, "torch_compile": True},
+    ),
+    Technique(
+        slug="torchao-int4-wo",
+        name="TorchAO Int4 Weight-Only quantization",
+        kind="acceleration",
+        summary="4-bit weight-only quantization cutting VRAM ~4x for memory-bandwidth bound inference.",
+        source="https://github.com/pytorch/ao (Int4WeightOnlyConfig)",
+        default_params={"quantization": "int4_wo", "merge_lora": True, "torch_compile": True},
+    ),
+    Technique(
+        slug="torchao-fp8-dq",
+        name="TorchAO FP8 Dynamic Quantization",
+        kind="acceleration",
+        summary="Dynamic FP8 activation + FP8 weight quantization (Float8DynamicActivationFloat8WeightConfig) for Hopper/Ada GPUs.",
+        source="https://github.com/pytorch/ao (Float8DynamicActivationFloat8WeightConfig)",
+        default_params={"quantization": "fp8_dq", "merge_lora": True, "torch_compile": True},
+    ),
+    Technique(
+        slug="torch-compile",
+        name="PyTorch TorchInductor compilation",
+        kind="acceleration",
+        summary="Fuses dequantization, norms and activations into Triton/CUDA kernels; pair with LoRA merge_and_unload() to avoid graph breaks.",
+        source="https://pytorch.org/docs/stable/torch.compiler.html",
+        default_params={"torch_compile": True, "compile_mode": "reduce-overhead", "dynamic": True},
+    ),
+    Technique(
+        slug="lora-merge-and-unload",
+        name="PEFT LoRA merge_and_unload",
+        kind="acceleration",
+        summary="Fuses LoRA delta weights (W0 + BA) into dense base linears prior to deployment, quantization or torch.compile.",
+        source="https://huggingface.co/docs/peft/main/en/package_reference/lora",
+        default_params={"merge_lora": True},
+    ),
 )
 
 _BY_SLUG: dict[str, Technique] = {tech.slug: tech for tech in TECHNIQUES}
@@ -710,13 +819,20 @@ def build_optimizer(slug: str, model_or_params: Any, **params: Any) -> Any:
 def load_sequence_model(
     backbone: str,
     loader_cls: Any = None,
+    *,
+    attention_config: Any = None,
     **model_kwargs: Any,
 ) -> Any:
-    """Load a sequence-classification model with safe ``eager`` attention fallback."""
+    """Load a sequence-classification model with attention kernel resolution & fallback."""
     _require_torch("load_sequence_model")
     from ml_tool.technique_trainer import load_sequence_model as _load
 
-    return _load(backbone, loader_cls=loader_cls, **model_kwargs)
+    return _load(
+        backbone,
+        loader_cls=loader_cls,
+        attention_config=attention_config,
+        **model_kwargs,
+    )
 
 
 def prepare_sequence_model(model: Any, tokenizer: Any | None = None) -> Any:
@@ -767,6 +883,7 @@ def build_technique_trainer(
     train_dataset: Any = None,
     eval_dataset: Any = None,
     data_collator: Any = None,
+    tokenizer: Any = None,
     compute_metrics: Any = None,
     regularizer: Any = None,
     use_hybrid_msc: bool = False,
@@ -778,6 +895,8 @@ def build_technique_trainer(
     valid_batch_size: int | None = None,
     eval_batch_size: int | None = None,
     sort_eval_by_length: bool | None = None,
+    acceleration: Any = None,
+    padding_free: bool | None = None,
 ) -> Any:
     """Build a Hugging Face ``Trainer`` wired with ``ml_tool.techniques``."""
     _require_torch("build_technique_trainer")
@@ -790,6 +909,7 @@ def build_technique_trainer(
         train_dataset=train_dataset,
         eval_dataset=eval_dataset,
         data_collator=data_collator,
+        tokenizer=tokenizer,
         compute_metrics=compute_metrics,
         regularizer=regularizer,
         use_hybrid_msc=use_hybrid_msc,
@@ -801,6 +921,8 @@ def build_technique_trainer(
         valid_batch_size=valid_batch_size,
         eval_batch_size=eval_batch_size,
         sort_eval_by_length=sort_eval_by_length,
+        acceleration=acceleration,
+        padding_free=padding_free,
     )
 
 
@@ -816,6 +938,72 @@ def build_hpo_optimizer(
     from ml_tool.technique_hpo import build_hebo_optimizer
 
     return build_hebo_optimizer(params, **{**tech.default_params, **kwargs})
+
+
+def resolve_attention_backend(
+    backend: str = "auto",
+    *,
+    fallback: str = "eager",
+    use_kernels_hub: bool = True,
+) -> str | None:
+    """Resolve an attention backend identifier cleanly without importing torch eagerly."""
+    from ml_tool.acceleration import AttentionBackendConfig
+
+    return AttentionBackendConfig(
+        backend=backend,
+        fallback=fallback,
+        use_kernels_hub=use_kernels_hub,
+    ).resolve()
+
+
+def _format_annotation(annotation: Any) -> str:
+    if annotation is inspect.Parameter.empty:
+        return "Any"
+    if isinstance(annotation, str):
+        return annotation
+    name = getattr(annotation, "__name__", None)
+    return str(name) if name else str(annotation)
+
+
+def inspect_class_params(target: Any) -> dict[str, Any]:
+    """Extract constructor parameters, type hints, defaults and docs from a class or instance."""
+    cls = target if isinstance(target, type) else type(target)
+    signature = inspect.signature(cls.__init__)
+    params: list[dict[str, Any]] = []
+    for pname, param in signature.parameters.items():
+        if pname == "self":
+            continue
+        default = (
+            "<required>"
+            if param.default is inspect.Parameter.empty
+            else repr(param.default)
+        )
+        params.append(
+            {
+                "name": pname,
+                "kind": param.kind.name.lower(),
+                "type": _format_annotation(param.annotation),
+                "default": default,
+            }
+        )
+    doc = inspect.getdoc(cls) or ""
+    summary = doc.splitlines()[0] if doc else ""
+    return {
+        "class": f"{cls.__module__}.{cls.__name__}",
+        "summary": summary,
+        "parameters": params,
+    }
+
+
+def list_inspectable_classes() -> dict[str, tuple[str, str]]:
+    """Map public ``ml_tool`` class names to ``(module, attr)`` pairs."""
+    from ml_tool import _LAZY_EXPORTS
+
+    return {
+        name: target
+        for name, target in _LAZY_EXPORTS.items()
+        if name[:1].isupper() and name != "CALIBRATORS"
+    }
 
 
 from ml_tool.technique_trainer import (  # noqa: E402, F401

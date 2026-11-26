@@ -26,8 +26,7 @@ proba_app = typer.Typer(
 )
 technique_app = typer.Typer(
     help=(
-        "Interchangeable training techniques: losses, fine-tuning modes, heads, "
-        "regularization and thresholds, each linked to the fleet knowledge graph."
+        "Interchangeable training/serving techniques, GPU hardware probe, and Python class parameter introspection."
     ),
     no_args_is_help=True,
 )
@@ -125,7 +124,10 @@ def technique_list(
         "",
         "--kind",
         "-k",
-        help="loss | finetune | head | optimizer | regularization | threshold | hyperparameter-tuning",
+        help=(
+            "Filter by kind: loss | finetune | head | optimizer | regularization | "
+            "threshold | hyperparameter-tuning | attention | acceleration"
+        ),
     ),
 ) -> None:
     """List the interchangeable techniques of the registry.
@@ -139,6 +141,53 @@ def technique_list(
     except ValueError as exc:
         _fail(str(exc), next_command="ml-cli technique list --help")
     print(render_data_as_toon(["slug", "kind", "name", "graph_ref", "summary"], rows))
+
+
+@technique_app.command("probe")
+def technique_probe() -> None:
+    """Inspect local GPU compute capability, installed kernels (FA2/3/4, Liger, QuACK, torchao) and recommended backend.
+
+    Outputs: cuda_available,device_name,compute_capability,bf16_supported,fp8_capable,recommended_attn,backends
+    """
+    from ml_tool.acceleration import AttentionBackendConfig, hardware_capabilities
+
+    caps = hardware_capabilities()
+    caps["recommended_attn"] = AttentionBackendConfig(backend="auto").resolve()
+    print(toon_encode(caps))
+
+
+@technique_app.command("params")
+def technique_params(
+    target: str = typer.Argument(
+        "",
+        help="Public ml_tool class name (e.g. EncoderClassifier, AttentionBackendConfig, KernelAccelerationConfig, InferenceOptimizationConfig) or omit to list inspectable classes",
+    ),
+) -> None:
+    """Inspect constructor parameters, types and defaults of a Python class in ml_tool.
+
+    Outputs: class,summary,parameters
+    """
+    import importlib
+    from ml_tool import techniques
+
+    catalog = techniques.list_inspectable_classes()
+    if not target:
+        rows = [
+            {"name": name, "module": mod, "attr": attr}
+            for name, (mod, attr) in sorted(catalog.items())
+        ]
+        print(render_data_as_toon(["name", "module", "attr"], rows))
+        return
+
+    match = catalog.get(target)
+    if match is None:
+        _fail(
+            f"unknown inspectable class {target!r}; expected one of {sorted(catalog)}",
+            next_command="ml-cli technique params",
+        )
+    mod_name, attr_name = match
+    cls = getattr(importlib.import_module(mod_name), attr_name)
+    print(toon_encode(techniques.inspect_class_params(cls)))
 
 
 @technique_app.command("show")
@@ -290,14 +339,53 @@ def register_report_root(app: typer.Typer) -> None:
             32, "--batch-size", help="Texts per forward pass"
         ),
         max_length: int = typer.Option(512, "--max-length", help="Truncation length"),
+        attn: str = typer.Option(
+            "auto",
+            "--attn",
+            help="Attention backend: auto | sdpa | eager | flash_attention_2 | kernels-community/flash-attn3 | kernels-community/flash-attn4",
+        ),
+        dtype: str = typer.Option(
+            "auto",
+            "--dtype",
+            help="Inference precision: auto | bf16 | fp16 | fp32",
+        ),
+        merge_lora: bool = typer.Option(
+            True,
+            "--merge-lora/--no-merge-lora",
+            help="Fuse LoRA adapters via merge_and_unload() before inference/quantization",
+        ),
+        quantize: str = typer.Option(
+            "none",
+            "--quantize",
+            help="torchao quantization: none | int8_wo | int4_wo | fp8_wo | fp8_dq",
+        ),
+        compile: bool = typer.Option(
+            False,
+            "--compile/--no-compile",
+            help="Compile inference forward graph with torch.compile (TorchInductor)",
+        ),
+        compile_mode: str = typer.Option(
+            "reduce-overhead",
+            "--compile-mode",
+            help="Inductor mode: default | reduce-overhead | max-autotune | max-autotune-no-cudagraphs",
+        ),
+        sort_by_length: bool = typer.Option(
+            True,
+            "--sort-by-length/--no-sort-by-length",
+            help="Bucket texts by descending length to cut padding waste (restores exact order)",
+        ),
     ) -> None:
-        """Score a CSV with a trained encoder checkpoint.
+        """Score a CSV with a trained encoder checkpoint (supports LoRA merge, torchao, FA3/4 & torch.compile).
 
-        A LoRA checkpoint saves adapters only: this loads its base model first, so
-        the classification head is not silently left at its random init.
+        A LoRA checkpoint saves adapters only: this loads its base model first,
+        rebuilds custom heads (``config.arc_head``), fuses adapters by default
+        (``--merge-lora``), and optionally applies ``torchao`` quantization and
+        ``torch.compile`` for deployment throughput.
 
-        Outputs: checkpoint,adapter,rows,labels,threshold_source,positive_rate
+        Outputs: checkpoint,adapter,merged_lora,attn_implementation,quantization,compiled,rows,rows_per_s,labels,threshold_source,positive_rate
         """
+        import time
+
         from ml_tool.serving import EncoderClassifier, load_thresholds
 
         frame = _read_csv(csv)
@@ -307,12 +395,26 @@ def register_report_root(app: typer.Typer) -> None:
 
         try:
             classifier = EncoderClassifier.load(
-                checkpoint, device=device, labels=label_names or None
+                checkpoint,
+                device=device,
+                labels=label_names or None,
+                attn_implementation=attn,
+                dtype=dtype,
+                merge_lora=merge_lora,
+                quantize=quantize,
+                compile=compile,
+                compile_mode=compile_mode,
+                sort_by_length=sort_by_length,
             )
             texts = frame[text_col].astype(str).tolist()
+            t0 = time.perf_counter()
             proba = classifier.predict_proba(
-                texts, batch_size=batch_size, max_length=max_length
+                texts,
+                batch_size=batch_size,
+                max_length=max_length,
+                sort_by_length=sort_by_length,
             )
+            elapsed = max(1e-6, time.perf_counter() - t0)
             predicted = classifier.binarize(proba, cuts)
         except (FileNotFoundError, ValueError) as exc:
             _fail(str(exc), next_command="ml-cli predict --help")
@@ -340,7 +442,12 @@ def register_report_root(app: typer.Typer) -> None:
                 {
                     "checkpoint": str(checkpoint),
                     "adapter": classifier.is_adapter,
+                    "merged_lora": classifier.merged_lora,
+                    "attn_implementation": classifier.attn_implementation,
+                    "quantization": classifier.quantization,
+                    "compiled": classifier.compiled,
                     "rows": len(frame),
+                    "rows_per_s": round(len(frame) / elapsed, 2),
                     "labels": len(names),
                     "threshold_source": str(thresholds_path)
                     if thresholds_path

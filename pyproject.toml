@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ml-tool"
-version = "0.2.0"
+version = "0.3.0"
 description = "Scikit-learn style ML library and study CLI: splits, dataset/config versioning, tracking, metrics, calibration, thresholding, conformal prediction, training techniques and charts"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -38,6 +38,11 @@ train = [
     "peft>=0.15",
     "torch>=2.5",
     "transformers>=4.51",
+]
+# Optional GPU kernel & quantization accelerators (FlashAttention Hub kernels, torchao).
+accel = [
+    "kernels",
+    "torchao",
 ]
 # Everything non-PyTorch for workstations and `ml-cli` runners.
 all = [

@@ -11,10 +11,11 @@ from __future__ import annotations
 import importlib
 from typing import Any
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 _LAZY_SUBMODULES: frozenset[str] = frozenset(
     {
+        "acceleration",
         "bootstrap_stats",
         "calibration",
         "checkpoint_publication",
@@ -128,6 +129,13 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "BatchScheduleConfig": ("ml_tool.technique_trainer", "BatchScheduleConfig"),
     "EvaluationBatchMixin": ("ml_tool.technique_trainer", "EvaluationBatchMixin"),
     "TechniqueLossMixin": ("ml_tool.technique_trainer", "TechniqueLossMixin"),
+    "AttentionBackendConfig": ("ml_tool.acceleration", "AttentionBackendConfig"),
+    "KernelAccelerationConfig": ("ml_tool.acceleration", "KernelAccelerationConfig"),
+    "InferenceOptimizationConfig": (
+        "ml_tool.acceleration",
+        "InferenceOptimizationConfig",
+    ),
+    "hardware_capabilities": ("ml_tool.acceleration", "hardware_capabilities"),
     "make_technique_trainer_class": (
         "ml_tool.technique_trainer",
         "make_technique_trainer_class",

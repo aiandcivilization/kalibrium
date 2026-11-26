@@ -31,7 +31,21 @@ import numpy as np
 
 @dataclass
 class EncoderClassifier:
-    """A sequence-classification checkpoint ready for inference."""
+    """A sequence-classification checkpoint ready for high-speed inference.
+
+    Attributes:
+        model: Loaded PyTorch model (merged dense model or active ``PeftModel``).
+        tokenizer: Corresponding Hugging Face tokenizer.
+        device: Resolved execution device (``"cpu"``, ``"cuda"``, ...).
+        labels: Label names in probability-column order.
+        checkpoint: Filesystem path to the loaded checkpoint folder.
+        is_adapter: Whether *checkpoint* originated from a PEFT LoRA adapter.
+        merged_lora: Whether LoRA weights were fused via ``merge_and_unload()``.
+        quantization: Active ``torchao`` scheme (``"none"``, ``"int8_wo"``, ...).
+        compiled: Whether ``torch.compile`` wraps :attr:`model`.
+        attn_implementation: Attention kernel used when loading the backbone.
+        sort_by_length: Bucket batches by descending length in :meth:`predict_proba`.
+    """
 
     model: Any
     tokenizer: Any
@@ -39,6 +53,25 @@ class EncoderClassifier:
     labels: list[str] = field(default_factory=list)
     checkpoint: str = ""
     is_adapter: bool = False
+    merged_lora: bool = False
+    quantization: str = "none"
+    compiled: bool = False
+    attn_implementation: str | None = None
+    sort_by_length: bool = True
+
+    def get_params(self) -> dict[str, Any]:
+        """Return active runtime and optimization parameters (sklearn-style)."""
+        return {
+            "device": self.device,
+            "checkpoint": self.checkpoint,
+            "is_adapter": self.is_adapter,
+            "merged_lora": self.merged_lora,
+            "quantization": self.quantization,
+            "compiled": self.compiled,
+            "attn_implementation": self.attn_implementation,
+            "sort_by_length": self.sort_by_length,
+            "labels": list(self.labels),
+        }
 
     @classmethod
     def load(
@@ -50,8 +83,16 @@ class EncoderClassifier:
         base_model: str | None = None,
         num_labels: int | None = None,
         labels: Sequence[str] | None = None,
+        attn_implementation: str | None = "auto",
+        dtype: str = "auto",
+        merge_lora: bool = True,
+        quantize: str = "none",
+        compile: bool = False,
+        compile_mode: str = "reduce-overhead",
+        sort_by_length: bool = True,
+        optimization: Any = None,
     ) -> "EncoderClassifier":
-        """Load a full or LoRA checkpoint.
+        """Load a full or LoRA checkpoint with optional merge, torchao & torch.compile.
 
         Args:
             checkpoint: folder saved by ``Trainer.save_model``.
@@ -65,13 +106,24 @@ class EncoderClassifier:
                 carry the model config.
             labels: label names in column order; the checkpoint of an adapter
                 keeps none, so the caller supplies them.
+            attn_implementation: ``"auto"``, ``"sdpa"``, ``"eager"``,
+                ``"flash_attention_2"``, ``"kernels-community/flash-attn3"``, etc.
+            dtype: ``"auto"`` (prefers ``bf16`` on CUDA), ``"bf16"``, ``"fp16"``, or ``"fp32"``.
+            merge_lora: fuse PEFT adapters into dense weights via ``merge_and_unload()``
+                before deployment optimization.
+            quantize: ``"none"``, ``"int8_wo"``, ``"int4_wo"``, ``"fp8_wo"``, or ``"fp8_dq"``.
+            compile: compile forward pass using ``torch.compile``.
+            compile_mode: ``"default"``, ``"reduce-overhead"``, or ``"max-autotune"``.
+            sort_by_length: sort texts by descending length inside :meth:`predict_proba`.
+            optimization: optional :class:`~ml_tool.acceleration.InferenceOptimizationConfig`
+                overriding ``merge_lora`` / ``quantize`` / ``compile`` / ``sort_by_length``.
 
         Returns:
-            A classifier with ``predict_proba`` and ``binarize``.
+            A classifier with ``predict_proba``, ``binarize``, ``predict`` and ``get_params``.
 
         Raises:
             FileNotFoundError: the folder is not a transformers checkpoint.
-            ValueError: torch or transformers is missing.
+            ValueError: torch/transformers/torchao is missing or invalid arguments.
         """
         try:
             import torch
@@ -79,9 +131,14 @@ class EncoderClassifier:
         except ModuleNotFoundError as exc:  # pragma: no cover - environment dependent
             raise ValueError(
                 "inference needs torch and transformers: run ml-cli from the "
-                "project's training venv (for ARC: ~/arc/arc/train/.venv) or "
-                "pip install torch transformers in this one"
+                "project's training venv or install `pip install 'ml-tool[train]'`"
             ) from exc
+
+        from ml_tool.acceleration import (
+            AttentionBackendConfig,
+            InferenceOptimizationConfig,
+        )
+        from ml_tool.technique_trainer import load_sequence_model, prepare_sequence_model
 
         path = Path(checkpoint).expanduser()
         if not path.is_dir():
@@ -94,6 +151,51 @@ class EncoderClassifier:
             if device == "auto"
             else device
         )
+        opt_cfg = (
+            optimization
+            if isinstance(optimization, InferenceOptimizationConfig)
+            else InferenceOptimizationConfig(
+                merge_lora=merge_lora,
+                quantization=quantize,
+                torch_compile=compile,
+                compile_mode=compile_mode,
+                sort_by_length=sort_by_length,
+                attn_implementation=attn_implementation,
+            )
+        )
+        resolved_attn = (
+            AttentionBackendConfig(backend=opt_cfg.attn_implementation).resolve()
+            if opt_cfg.attn_implementation is not None and resolved.startswith("cuda")
+            else ("sdpa" if opt_cfg.attn_implementation == "auto" else opt_cfg.attn_implementation)
+        )
+
+        dtype_map = {
+            "bf16": torch.bfloat16,
+            "bfloat16": torch.bfloat16,
+            "fp16": torch.float16,
+            "float16": torch.float16,
+            "fp32": torch.float32,
+            "float32": torch.float32,
+        }
+        if dtype == "auto":
+            target_dtype = (
+                torch.bfloat16
+                if resolved.startswith("cuda") and torch.cuda.is_bf16_supported()
+                else (torch.float16 if resolved.startswith("cuda") else torch.float32)
+            )
+        elif dtype.lower() in dtype_map:
+            target_dtype = dtype_map[dtype.lower()]
+        else:
+            raise ValueError(
+                f"unknown dtype {dtype!r}; expected auto | bf16 | fp16 | fp32"
+            )
+
+        loader_kwargs: dict[str, Any] = {
+            "local_files_only": local_files_only,
+            "torch_dtype": target_dtype,
+        }
+        if resolved_attn:
+            loader_kwargs["attn_implementation"] = resolved_attn
 
         adapter_config = path / "adapter_config.json"
         if adapter_config.exists():
@@ -113,12 +215,18 @@ class EncoderClassifier:
             tokenizer = AutoTokenizer.from_pretrained(
                 str(path), local_files_only=local_files_only
             )
-            base_model_obj = AutoModelForSequenceClassification.from_pretrained(
+            base_model_obj = load_sequence_model(
                 base,
+                loader_cls=AutoModelForSequenceClassification,
                 num_labels=width,
                 problem_type="multi_label_classification",
-                local_files_only=local_files_only,
+                **loader_kwargs,
             )
+            prepare_sequence_model(base_model_obj, tokenizer)
+            if _declared_head(path) or getattr(base_model_obj.config, "arc_head", None):
+                from ml_tool import techniques as tech
+
+                tech.apply_declared_head(base_model_obj)
             model = PeftModel.from_pretrained(
                 base_model_obj, str(path), local_files_only=local_files_only
             )
@@ -130,13 +238,13 @@ class EncoderClassifier:
             )
             declared_head = _declared_head(path)
             if declared_head:
-                # The checkpoint declares a non-default head (mlp-head): its
-                # shapes do not match the linear module transformers builds, so
-                # the module is rebuilt first and its weights put back after.
-                model = AutoModelForSequenceClassification.from_pretrained(
+                # The checkpoint declares a non-default head (mlp-head, hl-gauss-head):
+                # rebuild it first, then restore weights before moving/quantizing.
+                model = load_sequence_model(
                     str(path),
-                    local_files_only=local_files_only,
+                    loader_cls=AutoModelForSequenceClassification,
                     ignore_mismatched_sizes=True,
+                    **loader_kwargs,
                 )
                 from ml_tool import techniques as tech
 
@@ -155,14 +263,21 @@ class EncoderClassifier:
                 if backbone_param is not None:
                     model.to(dtype=backbone_param.dtype)
             else:
-                model = AutoModelForSequenceClassification.from_pretrained(
-                    str(path), local_files_only=local_files_only
+                model = load_sequence_model(
+                    str(path),
+                    loader_cls=AutoModelForSequenceClassification,
+                    **loader_kwargs,
                 )
+            prepare_sequence_model(model, tokenizer)
             labels_from_config = getattr(model.config, "id2label", {}) or {}
             is_adapter = False
 
+        if tokenizer.pad_token is None and tokenizer.eos_token is not None:
+            tokenizer.pad_token = tokenizer.eos_token
+
         model.to(resolved)
         model.eval()
+        model, opt_report = opt_cfg.optimize(model)
 
         discovered = [
             str(labels_from_config[key])
@@ -177,6 +292,11 @@ class EncoderClassifier:
             labels=labels,
             checkpoint=str(path),
             is_adapter=is_adapter,
+            merged_lora=bool(opt_report["merged_lora"]),
+            quantization=str(opt_report["quantization"]),
+            compiled=bool(opt_report["compiled"]),
+            attn_implementation=resolved_attn,
+            sort_by_length=bool(opt_report["sort_by_length"]),
         )
 
     def predict_proba(
@@ -185,27 +305,45 @@ class EncoderClassifier:
         *,
         batch_size: int = 32,
         max_length: int = 512,
+        sort_by_length: bool | None = None,
     ) -> np.ndarray:
         """Sigmoid probabilities, one column per label, rows in input order."""
         import torch
 
-        rows: list[np.ndarray] = []
-        for start in range(0, len(texts), batch_size):
-            batch = list(texts[start : start + batch_size])
-            encoded = self.tokenizer(
-                batch,
-                truncation=True,
-                max_length=max_length,
-                padding=True,
-                return_tensors="pt",
-            ).to(self.device)
-            with torch.no_grad():
-                logits = self.model(**encoded).logits
-            rows.append(torch.sigmoid(logits).float().cpu().numpy())
-        if not rows:
+        n = len(texts)
+        if n == 0:
             width = len(self.labels) or 0
             return np.zeros((0, width), dtype=float)
-        return np.concatenate(rows, axis=0)
+
+        use_sort = self.sort_by_length if sort_by_length is None else bool(sort_by_length)
+        order = (
+            sorted(range(n), key=lambda idx: len(texts[idx]), reverse=True)
+            if use_sort and n > 1
+            else None
+        )
+        ordered_texts = [texts[i] for i in order] if order is not None else list(texts)
+
+        rows: list[np.ndarray] = []
+        with torch.inference_mode():
+            for start in range(0, n, batch_size):
+                batch = ordered_texts[start : start + batch_size]
+                encoded = self.tokenizer(
+                    batch,
+                    truncation=True,
+                    max_length=max_length,
+                    padding=True,
+                    return_tensors="pt",
+                ).to(self.device)
+                logits = self.model(**encoded).logits
+                rows.append(torch.sigmoid(logits).float().cpu().numpy())
+
+        stacked = np.concatenate(rows, axis=0)
+        if order is None:
+            return stacked
+        inverse = [0] * n
+        for sorted_pos, original_idx in enumerate(order):
+            inverse[original_idx] = sorted_pos
+        return stacked[inverse]
 
     def binarize(
         self,

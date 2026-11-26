@@ -17,7 +17,7 @@ from __future__ import annotations
 import inspect
 import math
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
@@ -47,6 +47,14 @@ class BatchScheduleConfig:
     def effective_batch_size(self) -> int:
         """Total training samples consumed per optimizer parameter update."""
         return self.train_batch_size * self.gradient_accumulation_steps
+
+    def get_params(self) -> dict[str, Any]:
+        """Return constructor parameters (scikit-learn style introspection)."""
+        return asdict(self)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return a JSON/YAML-serialisable configuration mapping."""
+        return asdict(self)
 
     @classmethod
     def from_training_config(
@@ -189,42 +197,77 @@ def _restore_order(value: Any, inverse_order: list[int]) -> Any:
 def load_sequence_model(
     backbone: str,
     loader_cls: Any = None,
+    *,
+    attention_config: Any = None,
     **model_kwargs: Any,
 ) -> Any:
-    """Load a transformers sequence model, falling back to ``eager`` attention if needed.
+    """Load a transformers sequence model with GPU attention resolution and safe fallback.
 
-    Some architectures (such as ``DebertaV2ForSequenceClassification`` in
-    ``transformers >= 5``) reject ``attn_implementation="sdpa"`` or
-    ``"flash_attention_2"`` with a ``ValueError`` asking for ``"eager"``.
-    When an explicit ``attn_implementation`` triggers that error, retry once
-    with ``attn_implementation="eager"`` so per-model YAMLs can inherit a shared
-    default safely.
+    Supports explicit ``attn_implementation`` values, Hugging Face Hub kernel
+    repositories (for example ``"kernels-community/flash-attn3"`` or
+    ``"kernels-community/flash-attn4"``), or ``"auto"`` via
+    :class:`ml_tool.acceleration.AttentionBackendConfig`. When the chosen backend
+    is rejected by a model architecture (such as ``DebertaV2`` rejecting ``sdpa``)
+    or its optional kernel package is absent, retries once with the configured
+    fallback (``"eager"`` or ``"sdpa"``).
     """
+    from ml_tool.acceleration import AttentionBackendConfig
+
     if loader_cls is None:
         from transformers import AutoModelForSequenceClassification
 
         loader_cls = AutoModelForSequenceClassification
 
     kwargs = dict(model_kwargs)
-    attn = kwargs.get("attn_implementation")
+    attn_cfg = (
+        attention_config
+        if isinstance(attention_config, AttentionBackendConfig)
+        else AttentionBackendConfig.from_config(
+            attention_config
+            if isinstance(attention_config, dict)
+            else {"attn_implementation": kwargs.get("attn_implementation", "sdpa")}
+            if kwargs.get("attn_implementation") is not None
+            else None
+        )
+    )
+    resolved_attn = (
+        attn_cfg.resolve()
+        if ("attn_implementation" in kwargs or attention_config is not None)
+        else None
+    )
+    if resolved_attn is not None:
+        kwargs["attn_implementation"] = resolved_attn
+
     try:
         return loader_cls.from_pretrained(backbone, **kwargs)
+    except ImportError:
+        if resolved_attn and resolved_attn not in {"sdpa", "eager"}:
+            print(
+                f"[ml_tool] attn_implementation={resolved_attn!r} package missing for {backbone}; "
+                "falling back to 'sdpa'"
+            )
+            kwargs["attn_implementation"] = "sdpa"
+            return loader_cls.from_pretrained(backbone, **kwargs)
+        raise
     except ValueError as exc:
         msg = str(exc).lower()
+        fallback = attn_cfg.fallback or "eager"
         if (
-            attn
-            and attn != "eager"
+            resolved_attn
+            and resolved_attn != fallback
             and (
                 "does not support" in msg
                 or "scaled_dot_product_attention" in msg
                 or "eager" in msg
+                or "flash_attn" in msg
+                or "kernels" in msg
             )
         ):
             print(
-                f"[ml_tool] attn_implementation={attn!r} unsupported for {backbone}; "
-                "falling back to 'eager'"
+                f"[ml_tool] attn_implementation={resolved_attn!r} unsupported for {backbone}; "
+                f"falling back to {fallback!r}"
             )
-            kwargs["attn_implementation"] = "eager"
+            kwargs["attn_implementation"] = fallback
             return loader_cls.from_pretrained(backbone, **kwargs)
         raise
 
@@ -553,6 +596,7 @@ def build_technique_trainer(
     train_dataset: Any = None,
     eval_dataset: Any = None,
     data_collator: Any = None,
+    tokenizer: Any = None,
     compute_metrics: Any = None,
     regularizer: Any = None,
     use_hybrid_msc: bool = False,
@@ -564,15 +608,44 @@ def build_technique_trainer(
     valid_batch_size: int | None = None,
     eval_batch_size: int | None = None,
     sort_eval_by_length: bool | None = None,
+    acceleration: Any = None,
+    padding_free: bool | None = None,
 ) -> Any:
     """Build a Hugging Face ``Trainer`` wired with ``ml_tool.techniques``.
 
     Supports separated ``valid_batch_size`` / ``eval_batch_size`` (via
     :class:`EvaluationBatchMixin` or :class:`BatchScheduleConfig`), length-sorted
-    evaluation, custom losses, R-Drop dual forward passes (arXiv:2106.14448),
-    hybrid Multi-Label Supervised Contrastive Learning (MSC, arXiv:2509.11579),
-    and Schedule-Free optimiser mode switching (arXiv:2405.15682).
+    evaluation, padding-free flattening (:class:`KernelAccelerationConfig`),
+    custom losses, R-Drop dual forward passes (arXiv:2106.14448), hybrid MSC
+    (arXiv:2509.11579), ``liger-kernel``/``quack`` patching, Float8 linear
+    training, ``torch.compile``, and Schedule-Free optimiser callbacks.
     """
+    from ml_tool.acceleration import (
+        KernelAccelerationConfig,
+        apply_training_kernels,
+        build_training_collator,
+    )
+
+    accel_cfg = (
+        acceleration
+        if isinstance(acceleration, KernelAccelerationConfig)
+        else KernelAccelerationConfig.from_config(acceleration)
+        if isinstance(acceleration, dict)
+        else KernelAccelerationConfig(padding_free=bool(padding_free))
+        if padding_free is not None
+        else None
+    )
+    active_model = apply_training_kernels(model, accel_cfg) if accel_cfg is not None else model
+    use_padding_free = bool(
+        padding_free if padding_free is not None else (accel_cfg.padding_free if accel_cfg else False)
+    )
+    resolved_collator = data_collator
+    if resolved_collator is None and (tokenizer is not None or use_padding_free):
+        resolved_collator = build_training_collator(
+            tokenizer,
+            padding_free=use_padding_free,
+        )
+
     resolved_cls = make_technique_trainer_class(trainer_cls)
     resolved_valid_bs = (
         valid_batch_size
@@ -592,11 +665,11 @@ def build_technique_trainer(
 
     merged_callbacks = [*(callbacks or []), *schedule_free_callbacks(optimizer)]
     trainer_kwargs: dict[str, Any] = {
-        "model": model,
+        "model": active_model,
         "args": args,
         "train_dataset": train_dataset,
         "eval_dataset": eval_dataset,
-        "data_collator": data_collator,
+        "data_collator": resolved_collator,
         "compute_metrics": compute_metrics,
         "callbacks": merged_callbacks or None,
         "criterion": criterion,
