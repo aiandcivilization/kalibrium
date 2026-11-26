@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ml-tool"
-version = "0.3.0"
+version = "0.3.1"
 description = "Scikit-learn style ML library and study CLI: splits, dataset/config versioning, tracking, metrics, calibration, thresholding, conformal prediction, training techniques and charts"
 readme = "README.md"
 requires-python = ">=3.12"

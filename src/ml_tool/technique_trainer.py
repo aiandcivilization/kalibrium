@@ -21,7 +21,7 @@ from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Generator, Mapping, Sequence
 
 
 @dataclass(frozen=True)
@@ -412,7 +412,7 @@ class EvaluationBatchMixin:
         super().__init__(*args, **kwargs)
 
     @contextmanager
-    def _temporary_eval_batch_size(self, batch_size: int | None) -> Iterator[None]:
+    def _temporary_eval_batch_size(self, batch_size: int | None) -> Generator[None]:
         args = getattr(self, "args", None)
         if args is None or batch_size is None:
             yield

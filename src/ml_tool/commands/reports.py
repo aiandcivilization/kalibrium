@@ -156,6 +156,110 @@ def technique_probe() -> None:
     print(toon_encode(caps))
 
 
+@technique_app.command("batch-size")
+def technique_batch_size(
+    vram_gb: Optional[float] = typer.Option(
+        None,
+        "--vram-gb",
+        help="Total GPU VRAM in GiB (e.g. 16, 24, 80). Auto-detected from CUDA if omitted.",
+    ),
+    model: str = typer.Option(
+        "",
+        "--model",
+        help="Optional local/cached Hugging Face model ID or config folder to inspect layers & hidden_size",
+    ),
+    params_b: float = typer.Option(
+        0.6, "--params-b", help="Model parameter count in billions (used when --model is omitted)"
+    ),
+    layers: Optional[int] = typer.Option(
+        None, "--layers", help="Override transformer layer count (auto-scaled from --params-b if omitted)"
+    ),
+    hidden_size: Optional[int] = typer.Option(
+        None, "--hidden-size", help="Override hidden dimension (auto-scaled from --params-b if omitted)"
+    ),
+    max_length: int = typer.Option(256, "--max-length", help="Training sequence max_length"),
+    target_effective_batch: int = typer.Option(
+        32, "--target-effective-batch", help="Desired effective batch size (train_batch_size * grad_accum)"
+    ),
+    dtype: str = typer.Option(
+        "bf16", "--dtype", help="Compute precision: bf16 | fp16 | fp8 | fp32"
+    ),
+    quantization: str = typer.Option(
+        "none",
+        "--quantization",
+        help="Base weight storage: none | int8 | int4 | nf4 | fp8 | int8_wo | int4_wo | fp8_wo",
+    ),
+    finetune: str = typer.Option(
+        "lora", "--finetune", help="Adaptation mode: lora | qlora | full"
+    ),
+    optimizer: str = typer.Option(
+        "adamw",
+        "--optimizer",
+        help="Optimizer state footprint: adamw | adam8bit | adam4bit | muon | cautious-adamw | sgd",
+    ),
+    gradient_checkpointing: str = typer.Option(
+        "auto",
+        "--gradient-checkpointing",
+        help="auto (disables when VRAM allows for +20-30% speed) | on | off",
+    ),
+    padding_free: bool = typer.Option(
+        False,
+        "--padding-free/--no-padding-free",
+        help="Account for sequence packing via DataCollatorWithFlattening",
+    ),
+    safety_utilization: float = typer.Option(
+        0.85, "--safety-utilization", help="Fraction of VRAM targeted (0.20..0.98)"
+    ),
+) -> None:
+    """Estimate optimal train/valid/eval batch sizes & gradient accumulation for GPU speed.
+
+    Uses VRAM budget, quantization byte width, trainable ratio, optimizer states,
+    activation memory and Tensor-Core alignment to maximise physical batch size
+    and skip gradient checkpointing when headroom allows.
+
+    Outputs: train_batch_size,gradient_accumulation_steps,effective_batch_size,max_hardware_train_batch_size,valid_batch_size,eval_batch_size,gradient_checkpointing,estimated_peak_gb,notes
+    """
+    from ml_tool.acceleration import BatchSizeEstimator
+
+    ckpt_map: dict[str, bool | str] = {
+        "auto": "auto",
+        "on": True,
+        "true": True,
+        "1": True,
+        "off": False,
+        "false": False,
+        "0": False,
+    }
+    ckpt_choice = gradient_checkpointing.strip().lower()
+    if ckpt_choice not in ckpt_map:
+        _fail(
+            f"unknown --gradient-checkpointing {gradient_checkpointing!r}; expected auto | on | off",
+            next_command="ml-cli technique batch-size --help",
+        )
+    try:
+        estimator = BatchSizeEstimator(
+            target_effective_batch_size=target_effective_batch,
+            vram_gb=vram_gb,
+            max_length=max_length,
+            dtype=dtype,
+            quantization=quantization,
+            finetune=finetune,
+            optimizer=optimizer,
+            gradient_checkpointing=ckpt_map[ckpt_choice],
+            padding_free=padding_free,
+            safety_utilization=safety_utilization,
+        )
+        estimate = estimator.estimate(
+            model or None,
+            num_params_b=params_b,
+            num_layers=layers,
+            hidden_size=hidden_size,
+        )
+    except ValueError as exc:
+        _fail(str(exc), next_command="ml-cli technique batch-size --help")
+    print(toon_encode(estimate.to_dict()))
+
+
 @technique_app.command("params")
 def technique_params(
     target: str = typer.Argument(

@@ -956,6 +956,36 @@ def resolve_attention_backend(
     ).resolve()
 
 
+def recommend_batch_schedule(
+    model_or_config: Any = None,
+    *,
+    vram_gb: float | None = None,
+    max_length: int = 256,
+    target_effective_batch_size: int = 32,
+    dtype: str = "bf16",
+    quantization: str = "none",
+    finetune: str = "lora",
+    optimizer: str = "adamw",
+    gradient_checkpointing: bool | str = "auto",
+    padding_free: bool = False,
+    num_params_b: float = 0.6,
+) -> Any:
+    """Estimate optimal physical & effective :class:`BatchScheduleConfig` for a GPU."""
+    from ml_tool.acceleration import BatchSizeEstimator
+
+    return BatchSizeEstimator(
+        target_effective_batch_size=target_effective_batch_size,
+        vram_gb=vram_gb,
+        max_length=max_length,
+        dtype=dtype,
+        quantization=quantization,
+        finetune=finetune,
+        optimizer=optimizer,
+        gradient_checkpointing=gradient_checkpointing,
+        padding_free=padding_free,
+    ).recommend_schedule(model_or_config, num_params_b=num_params_b)
+
+
 def _format_annotation(annotation: Any) -> str:
     if annotation is inspect.Parameter.empty:
         return "Any"

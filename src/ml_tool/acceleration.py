@@ -24,6 +24,7 @@ stays instant in CPU-only environments.
 from __future__ import annotations
 
 import importlib.util
+import math
 from dataclasses import asdict, dataclass
 from typing import Any, Literal
 
@@ -74,12 +75,15 @@ __all__ = [
     "KERNEL_SUITES",
     "QUANTIZATION_METHODS",
     "AttentionBackendConfig",
+    "BatchSizeEstimate",
+    "BatchSizeEstimator",
     "InferenceOptimizationConfig",
     "KernelAccelerationConfig",
     "apply_fp8_training",
     "apply_training_kernels",
     "build_training_collator",
     "compile_model",
+    "estimate_batch_size",
     "hardware_capabilities",
     "merge_lora_adapter",
     "quantize_model",
@@ -110,6 +114,8 @@ def hardware_capabilities(*, probe_cuda: bool = True) -> dict[str, Any]:
         "cuda_available": False,
         "device_name": None,
         "compute_capability": None,
+        "vram_total_gb": None,
+        "vram_free_gb": None,
         "bf16_supported": False,
         "fp8_capable": False,
         "backends": backends,
@@ -124,9 +130,15 @@ def hardware_capabilities(*, probe_cuda: bool = True) -> dict[str, Any]:
         return info
 
     major, minor = torch.cuda.get_device_capability(0)
+    props = torch.cuda.get_device_properties(0)
+    free_bytes, total_bytes = torch.cuda.mem_get_info(0)
+    gib = float(1024**3)
     info["cuda_available"] = True
     info["device_name"] = str(torch.cuda.get_device_name(0))
     info["compute_capability"] = f"{major}.{minor}"
+    info["vram_total_gb"] = round(float(props.total_memory) / gib, 2)
+    info["vram_free_gb"] = round(float(free_bytes) / gib, 2)
+    info["vram_device_total_gb"] = round(float(total_bytes) / gib, 2)
     info["bf16_supported"] = bool(torch.cuda.is_bf16_supported())
     info["fp8_capable"] = major >= 9 or (major == 8 and minor >= 9)
     return info
@@ -509,3 +521,525 @@ def build_training_collator(
     from transformers import DataCollatorWithPadding
 
     return DataCollatorWithPadding(tokenizer, pad_to_multiple_of=pad_to_multiple_of)
+
+
+_FINETUNE_MODES: tuple[str, ...] = ("lora", "qlora", "full")
+_TRAIN_QUANTIZATIONS: tuple[str, ...] = (
+    "none",
+    "int8",
+    "int8_wo",
+    "int4",
+    "int4_wo",
+    "nf4",
+    "fp8",
+    "fp8_wo",
+    "fp8_dq",
+)
+_OPTIMIZER_BYTES: dict[str, float] = {
+    "adamw": 12.0,
+    "adam": 12.0,
+    "muon": 8.0,
+    "cautious-adamw": 12.0,
+    "ademamix": 16.0,
+    "soap": 16.0,
+    "adam8bit": 4.0,
+    "adam4bit": 2.0,
+    "sgd": 4.0,
+}
+_DTYPE_BYTES: dict[str, float] = {
+    "fp32": 4.0,
+    "float32": 4.0,
+    "bf16": 2.0,
+    "bfloat16": 2.0,
+    "fp16": 2.0,
+    "float16": 2.0,
+    "fp8": 1.0,
+}
+_QUANT_WEIGHT_BYTES: dict[str, float] = {
+    "int8": 1.1,
+    "int8_wo": 1.1,
+    "int4": 0.6,
+    "int4_wo": 0.6,
+    "nf4": 0.6,
+    "fp8": 1.05,
+    "fp8_wo": 1.05,
+    "fp8_dq": 1.05,
+}
+
+
+def _round_multiple(value: float, step: int) -> int:
+    return max(step, int(round(value / step)) * step)
+
+
+def _extract_architecture_dims(
+    model_or_config: Any,
+    *,
+    num_params_b: float,
+    num_layers: int | None,
+    hidden_size: int | None,
+    intermediate_size: int | None,
+    trainable_fraction: float | None,
+) -> tuple[float, int, int, int, float | None]:
+    cfg = getattr(model_or_config, "config", model_or_config)
+    detected_params_b = float(num_params_b)
+    detected_trainable = trainable_fraction
+
+    if model_or_config is not None and hasattr(model_or_config, "parameters"):
+        total = sum(int(p.numel()) for p in model_or_config.parameters())
+        if total > 0:
+            detected_params_b = total / 1e9
+            if detected_trainable is None:
+                train_n = sum(
+                    int(p.numel())
+                    for p in model_or_config.parameters()
+                    if getattr(p, "requires_grad", False)
+                )
+                detected_trainable = train_n / total
+    elif isinstance(model_or_config, str) and _has_package("transformers"):
+        try:
+            from transformers import AutoConfig
+
+            cfg = AutoConfig.from_pretrained(model_or_config, local_files_only=True)
+        except Exception:
+            cfg = None
+
+    def _read_attr(obj: Any, *keys: str) -> int | None:
+        if obj is None:
+            return None
+        for key in keys:
+            val = obj.get(key) if isinstance(obj, dict) else getattr(obj, key, None)
+            if val is not None:
+                return int(val)
+        return None
+
+    layers = num_layers or _read_attr(cfg, "num_hidden_layers", "n_layer", "num_layers")
+    hidden = hidden_size or _read_attr(cfg, "hidden_size", "n_embd", "d_model")
+    mlp = intermediate_size or _read_attr(cfg, "intermediate_size", "n_inner", "d_ff")
+
+    if isinstance(cfg, dict) and cfg.get("num_params_b") is not None:
+        detected_params_b = float(cfg["num_params_b"])
+    scale = max(0.05, detected_params_b) / 0.6
+    resolved_layers = layers if layers is not None else max(6, round(28 * (scale**0.25)))
+    resolved_hidden = (
+        hidden
+        if hidden is not None
+        else _round_multiple(1024 * (scale**0.35), 128)
+    )
+    resolved_mlp = mlp if mlp is not None else resolved_hidden * 3
+    return (
+        detected_params_b,
+        resolved_layers,
+        resolved_hidden,
+        resolved_mlp,
+        detected_trainable,
+    )
+
+
+def _align_physical_batch(raw_max: int, align_to: int, cap: int) -> int:
+    capped = max(1, min(int(raw_max), int(cap)))
+    if align_to > 1 and capped >= align_to:
+        return (capped // align_to) * align_to
+    if capped >= 4:
+        return (capped // 2) * 2
+    return capped
+
+
+@dataclass(frozen=True)
+class BatchSizeEstimate:
+    """Recommended physical & effective batch sizes plus VRAM breakdown."""
+
+    train_batch_size: int
+    gradient_accumulation_steps: int
+    effective_batch_size: int
+    max_hardware_train_batch_size: int
+    valid_batch_size: int
+    eval_batch_size: int
+    gradient_checkpointing: bool
+    vram_total_gb: float
+    vram_budget_gb: float
+    weights_gb: float
+    optimizer_grad_gb: float
+    activation_per_sample_mb: float
+    estimated_peak_gb: float
+    dtype: str
+    quantization: str
+    finetune: str
+    optimizer: str
+    padding_free: bool
+    notes: str = ""
+
+    def get_params(self) -> dict[str, Any]:
+        """Return fields cleanly (scikit-learn style introspection)."""
+        return asdict(self)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return a JSON/YAML-serialisable dictionary."""
+        return asdict(self)
+
+    def to_batch_schedule(self, *, sort_eval_by_length: bool = True) -> Any:
+        """Convert this estimate directly into a :class:`BatchScheduleConfig`."""
+        from ml_tool.technique_trainer import BatchScheduleConfig
+
+        return BatchScheduleConfig(
+            train_batch_size=self.train_batch_size,
+            gradient_accumulation_steps=self.gradient_accumulation_steps,
+            valid_batch_size=self.valid_batch_size,
+            eval_batch_size=self.eval_batch_size,
+            sort_eval_by_length=sort_eval_by_length,
+        )
+
+
+@dataclass(frozen=True)
+class BatchSizeEstimator:
+    """Estimate optimal train/valid/eval batch sizes from GPU VRAM, precision & architecture.
+
+    Balances three speed drivers automatically:
+
+    1. **Maximize physical ``train_batch_size``** up to Tensor-Core alignment and
+       ``target_effective_batch_size`` so GPU occupancy rises and gradient
+       accumulation steps shrink toward ``1``.
+    2. **Skip gradient checkpointing when VRAM allows** (``gradient_checkpointing="auto"``),
+       saving ~20-30% compute overhead when ``grad_ckpt=False`` fits cleanly.
+    3. **Scale ``valid_batch_size`` / ``eval_batch_size`` higher** since inference
+       holds no backward activation graph or optimizer states.
+
+    Args:
+        target_effective_batch_size: Desired optimizer step batch size
+            (``train_batch_size * gradient_accumulation_steps``).
+        vram_gb: Total GPU VRAM in GiB. ``None`` reads CUDA device 0 automatically.
+        max_length: Maximum sequence length fed during training/evaluation.
+        avg_length_ratio: Average unpadded token fraction when ``padding_free=True``.
+        dtype: Training compute precision: ``"bf16"``, ``"fp16"``, ``"fp8"``, or ``"fp32"``.
+        quantization: Weight storage quantization: ``"none"``, ``"int8"``, ``"int4"``,
+            ``"nf4"``, ``"fp8"``, ``"int8_wo"``, ``"int4_wo"``, ``"fp8_wo"``, ``"fp8_dq"``.
+        finetune: Adaptation strategy: ``"lora"``, ``"qlora"``, or ``"full"``.
+        optimizer: Optimizer state footprint model (``"adamw"``, ``"adam8bit"``,
+            ``"adam4bit"``, ``"muon"``, ``"sgd"``, ...).
+        gradient_checkpointing: ``"auto"`` (disables checkpointing whenever enough
+            headroom exists), ``True``, or ``False``.
+        padding_free: Account for sequence packing savings via
+            ``DataCollatorWithFlattening`` during activation estimation.
+        lora_trainable_fraction: Fallback trainable parameter fraction when no live
+            ``PeftModel`` is inspected.
+        safety_utilization: Fraction of total VRAM usable before allocator safety limit.
+        reserved_overhead_gb: Fixed CUDA runtime + FlashAttention workspace reservation.
+        min_batch_without_ckpt: Minimum physical batch required for ``"auto"`` mode to
+            disable gradient checkpointing safely.
+        max_physical_batch_size: Upper ceiling for single-device physical train batch.
+        align_to: Round physical batch sizes to a multiple of this Tensor-Core factor.
+    """
+
+    target_effective_batch_size: int = 32
+    vram_gb: float | None = None
+    max_length: int = 256
+    avg_length_ratio: float = 0.75
+    dtype: str = "bf16"
+    quantization: str = "none"
+    finetune: str = "lora"
+    optimizer: str = "adamw"
+    gradient_checkpointing: bool | str = "auto"
+    padding_free: bool = False
+    lora_trainable_fraction: float = 0.04
+    safety_utilization: float = 0.85
+    reserved_overhead_gb: float = 0.8
+    min_batch_without_ckpt: int = 8
+    max_physical_batch_size: int = 128
+    align_to: int = 8
+
+    def __post_init__(self) -> None:
+        if self.target_effective_batch_size < 1:
+            raise ValueError("target_effective_batch_size must be >= 1")
+        if self.dtype.lower() not in _DTYPE_BYTES:
+            raise ValueError(f"unknown dtype {self.dtype!r}; expected one of {sorted(_DTYPE_BYTES)}")
+        if self.quantization.lower() not in _TRAIN_QUANTIZATIONS:
+            raise ValueError(
+                f"unknown quantization {self.quantization!r}; expected one of {_TRAIN_QUANTIZATIONS}"
+            )
+        if self.finetune.lower() not in _FINETUNE_MODES:
+            raise ValueError(
+                f"unknown finetune {self.finetune!r}; expected one of {_FINETUNE_MODES}"
+            )
+        if not (0.2 <= self.safety_utilization <= 0.98):
+            raise ValueError("safety_utilization must be in [0.2, 0.98]")
+        if self.gradient_checkpointing not in ("auto", True, False):
+            raise ValueError("gradient_checkpointing must be 'auto', True, or False")
+
+    def get_params(self) -> dict[str, Any]:
+        """Return constructor parameters (scikit-learn style introspection)."""
+        return asdict(self)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return a JSON/YAML-serialisable configuration mapping."""
+        return asdict(self)
+
+    def _resolve_vram(self, vram_override: float | None) -> float:
+        if vram_override is not None:
+            return float(vram_override)
+        if self.vram_gb is not None:
+            return float(self.vram_gb)
+        caps = hardware_capabilities()
+        if caps.get("vram_total_gb"):
+            return float(caps["vram_total_gb"])
+        raise ValueError(
+            "no CUDA GPU detected: pass vram_gb=<GiB> explicitly (e.g. 16, 24, 80)"
+        )
+
+    def _static_memory_gb(
+        self,
+        params_b: float,
+        trainable_ratio: float,
+    ) -> tuple[float, float]:
+        bytes_per_param_compute = _DTYPE_BYTES[self.dtype.lower()]
+        quant = self.quantization.lower()
+        base_weight_bytes = (
+            _QUANT_WEIGHT_BYTES[quant] if quant != "none" else bytes_per_param_compute
+        )
+        # In full BF16/FP16 AMP with AdamW, weights stay half-precision on device
+        # while optimizer holds FP32 master weights + moments.
+        if self.finetune.lower() == "full":
+            weights_gb = params_b * bytes_per_param_compute
+            ratio = 1.0
+        else:
+            frozen_gb = params_b * (1.0 - trainable_ratio) * base_weight_bytes
+            adapter_gb = params_b * trainable_ratio * 2.0
+            weights_gb = frozen_gb + adapter_gb
+            ratio = trainable_ratio
+
+        grad_bytes = max(2.0, bytes_per_param_compute)
+        opt_bytes = _OPTIMIZER_BYTES.get(self.optimizer.lower(), 12.0)
+        optimizer_grad_gb = params_b * ratio * (grad_bytes + opt_bytes)
+        return weights_gb, optimizer_grad_gb
+
+    def _activation_per_sample_gb(
+        self,
+        *,
+        layers: int,
+        hidden: int,
+        mlp: int,
+        grad_ckpt: bool,
+    ) -> float:
+        seq = float(self.max_length) * (self.avg_length_ratio if self.padding_free else 1.0)
+        act_bytes = max(2.0, _DTYPE_BYTES[self.dtype.lower()])
+        bytes_per_element = (
+            (10.0 * hidden + 2.0 * mlp) * layers
+            if not grad_ckpt
+            else (2.0 * hidden * layers + 10.0 * hidden + 2.0 * mlp)
+        )
+        return (seq * bytes_per_element * act_bytes) / float(1024**3)
+
+    def estimate(
+        self,
+        model_or_config: Any = None,
+        *,
+        num_params_b: float = 0.6,
+        num_layers: int | None = None,
+        hidden_size: int | None = None,
+        intermediate_size: int | None = None,
+        trainable_fraction: float | None = None,
+        vram_gb: float | None = None,
+    ) -> BatchSizeEstimate:
+        """Compute memory breakdown and optimal train/valid/eval batch sizes."""
+        total_vram = self._resolve_vram(vram_gb)
+        budget_gb = max(0.5, total_vram * self.safety_utilization - self.reserved_overhead_gb)
+        params_b, layers, hidden, mlp, detected_ratio = _extract_architecture_dims(
+            model_or_config,
+            num_params_b=num_params_b,
+            num_layers=num_layers,
+            hidden_size=hidden_size,
+            intermediate_size=intermediate_size,
+            trainable_fraction=trainable_fraction,
+        )
+        ratio = (
+            1.0
+            if self.finetune.lower() == "full"
+            else float(detected_ratio if detected_ratio is not None else self.lora_trainable_fraction)
+        )
+        weights_gb, opt_grad_gb = self._static_memory_gb(params_b, ratio)
+        remaining_gb = budget_gb - weights_gb - opt_grad_gb
+        if remaining_gb <= 0.05:
+            raise ValueError(
+                f"model static memory ({weights_gb + opt_grad_gb:.2f} GiB) exceeds "
+                f"usable VRAM budget ({budget_gb:.2f} GiB); use QLoRA/int4 or low-bit optimizer"
+            )
+
+        act_no_ckpt = self._activation_per_sample_gb(
+            layers=layers, hidden=hidden, mlp=mlp, grad_ckpt=False
+        )
+        act_with_ckpt = self._activation_per_sample_gb(
+            layers=layers, hidden=hidden, mlp=mlp, grad_ckpt=True
+        )
+        raw_no_ckpt = int(remaining_gb // max(1e-6, act_no_ckpt))
+
+        if self.gradient_checkpointing == "auto":
+            use_ckpt = raw_no_ckpt < min(self.min_batch_without_ckpt, self.target_effective_batch_size)
+        else:
+            use_ckpt = bool(self.gradient_checkpointing)
+
+        act_per_sample = act_with_ckpt if use_ckpt else act_no_ckpt
+        raw_hw_max = max(1, int(remaining_gb // max(1e-6, act_per_sample)))
+        hw_max_bs = _align_physical_batch(
+            raw_hw_max, self.align_to, self.max_physical_batch_size
+        )
+
+        train_cap = min(hw_max_bs, self.target_effective_batch_size)
+        train_bs = _align_physical_batch(train_cap, self.align_to, train_cap)
+        grad_accum = max(1, math.ceil(self.target_effective_batch_size / train_bs))
+        effective_bs = train_bs * grad_accum
+
+        # Inference / validation stores weights + single-layer transient workspace only.
+        eval_act_per_sample = (
+            float(self.max_length) * (8.0 * hidden + mlp) * max(2.0, _DTYPE_BYTES[self.dtype.lower()])
+        ) / float(1024**3)
+        raw_eval = max(train_bs, int(max(0.25, budget_gb - weights_gb) // max(1e-6, eval_act_per_sample)))
+        eval_bs = _align_physical_batch(raw_eval, self.align_to, 256)
+        valid_bs = _align_physical_batch(max(train_bs, eval_bs // 2), self.align_to, 128)
+        peak_gb = weights_gb + opt_grad_gb + train_bs * act_per_sample
+
+        note_parts: list[str] = []
+        if not use_ckpt and self.gradient_checkpointing == "auto":
+            note_parts.append("grad_ckpt=False selected for maximum step speed")
+        elif use_ckpt and self.gradient_checkpointing == "auto":
+            note_parts.append("grad_ckpt=True enabled to fit batch inside VRAM budget")
+        if grad_accum == 1:
+            note_parts.append("no gradient accumulation needed")
+
+        return BatchSizeEstimate(
+            train_batch_size=train_bs,
+            gradient_accumulation_steps=grad_accum,
+            effective_batch_size=effective_bs,
+            max_hardware_train_batch_size=hw_max_bs,
+            valid_batch_size=valid_bs,
+            eval_batch_size=eval_bs,
+            gradient_checkpointing=use_ckpt,
+            vram_total_gb=round(total_vram, 2),
+            vram_budget_gb=round(budget_gb, 2),
+            weights_gb=round(weights_gb, 3),
+            optimizer_grad_gb=round(opt_grad_gb, 3),
+            activation_per_sample_mb=round(act_per_sample * 1024.0, 2),
+            estimated_peak_gb=round(peak_gb, 3),
+            dtype=self.dtype,
+            quantization=self.quantization,
+            finetune=self.finetune,
+            optimizer=self.optimizer,
+            padding_free=self.padding_free,
+            notes="; ".join(note_parts),
+        )
+
+    def recommend_schedule(
+        self,
+        model_or_config: Any = None,
+        *,
+        sort_eval_by_length: bool = True,
+        **estimate_kwargs: Any,
+    ) -> Any:
+        """Return a ready-to-use :class:`BatchScheduleConfig` directly."""
+        return self.estimate(model_or_config, **estimate_kwargs).to_batch_schedule(
+            sort_eval_by_length=sort_eval_by_length
+        )
+
+    def probe_max_batch_size(
+        self,
+        model: Any,
+        *,
+        seq_len: int | None = None,
+        start_batch_size: int = 4,
+        max_batch_size: int | None = None,
+        steps: int = 2,
+    ) -> dict[str, Any]:
+        """Empirically benchmark batch sizes on live CUDA until peak throughput or OOM."""
+        import time
+
+        import torch
+
+        if not torch.cuda.is_available():
+            raise RuntimeError("probe_max_batch_size requires an active CUDA GPU")
+
+        seq = int(seq_len or self.max_length)
+        cap = int(max_batch_size or self.max_physical_batch_size)
+        vocab = int(getattr(getattr(model, "config", None), "vocab_size", 32000) or 32000)
+        device = next(model.parameters()).device
+        was_training = model.training
+        model.train()
+
+        results: list[dict[str, Any]] = []
+        bs = max(1, int(start_batch_size))
+        best: dict[str, Any] | None = None
+
+        try:
+            while bs <= cap:
+                torch.cuda.empty_cache()
+                torch.cuda.reset_peak_memory_stats(device)
+                try:
+                    input_ids = torch.randint(0, min(vocab, 30000), (bs, seq), device=device)
+                    mask = torch.ones((bs, seq), dtype=torch.long, device=device)
+                    # Warmup + timed steps
+                    for step_idx in range(steps + 1):
+                        if step_idx == 1:
+                            torch.cuda.synchronize(device)
+                            t0 = time.perf_counter()
+                        model.zero_grad(set_to_none=True)
+                        out = model(input_ids=input_ids, attention_mask=mask)
+                        logits = out.logits if hasattr(out, "logits") else out[0]
+                        logits.float().square().mean().backward()
+                    torch.cuda.synchronize(device)
+                    elapsed = max(1e-6, time.perf_counter() - t0)
+                    samples_s = (bs * steps) / elapsed
+                    peak_gb = torch.cuda.max_memory_allocated(device) / float(1024**3)
+                    entry = {
+                        "batch_size": bs,
+                        "samples_per_sec": round(samples_s, 2),
+                        "tokens_per_sec": round(samples_s * seq, 1),
+                        "peak_vram_gb": round(peak_gb, 3),
+                    }
+                    results.append(entry)
+                    if best is None or entry["samples_per_sec"] > best["samples_per_sec"]:
+                        best = entry
+                    bs *= 2
+                except torch.cuda.OutOfMemoryError:
+                    model.zero_grad(set_to_none=True)
+                    torch.cuda.empty_cache()
+                    break
+        finally:
+            model.train(was_training)
+            torch.cuda.empty_cache()
+
+        return {
+            "seq_len": seq,
+            "best": best,
+            "trials": results,
+        }
+
+
+def estimate_batch_size(
+    model_or_config: Any = None,
+    *,
+    vram_gb: float | None = None,
+    max_length: int = 256,
+    target_effective_batch_size: int = 32,
+    dtype: str = "bf16",
+    quantization: str = "none",
+    finetune: str = "lora",
+    optimizer: str = "adamw",
+    gradient_checkpointing: bool | str = "auto",
+    padding_free: bool = False,
+    num_params_b: float = 0.6,
+    num_layers: int | None = None,
+    hidden_size: int | None = None,
+) -> BatchSizeEstimate:
+    """Convenience function wrapping :class:`BatchSizeEstimator.estimate`."""
+    return BatchSizeEstimator(
+        target_effective_batch_size=target_effective_batch_size,
+        vram_gb=vram_gb,
+        max_length=max_length,
+        dtype=dtype,
+        quantization=quantization,
+        finetune=finetune,
+        optimizer=optimizer,
+        gradient_checkpointing=gradient_checkpointing,
+        padding_free=padding_free,
+    ).estimate(
+        model_or_config,
+        num_params_b=num_params_b,
+        num_layers=num_layers,
+        hidden_size=hidden_size,
+    )
