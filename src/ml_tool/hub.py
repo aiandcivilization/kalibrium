@@ -137,7 +137,7 @@ def has_hf_token_binding() -> bool:
     """
     import subprocess
 
-    from cli_common import toon_query
+    from ml_tool import _toon as toon_query
 
     try:
         result = subprocess.run(

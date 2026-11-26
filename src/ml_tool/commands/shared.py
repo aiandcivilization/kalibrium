@@ -9,10 +9,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NoReturn
 
-from cli_common.toon_output import render_data_as_toon
 from ml_tool import layout
+from ml_tool._toon import render_data_as_toon, toon_encode
 from ml_tool.store import ProjectNotFound, Store, find_root
-from toon import encode as toon_encode
 
 _LOWER_IS_BETTER = {
     "mae",

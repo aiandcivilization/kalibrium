@@ -9,8 +9,10 @@ Winner's Curse on small calibration splits (arXiv:1402.1892 Sec. 7).
 
 from __future__ import annotations
 
+import pickle
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 from sklearn.linear_model import LogisticRegression
@@ -170,3 +172,139 @@ class MultilabelPlattCalibrator:
         obj.scales_ = [float(v) for v in payload["scales"]]
         obj.biases_ = [float(v) for v in payload["biases"]]
         return obj
+
+
+class MultilabelThresholdOptimizer:
+    """Scikit-learn style per-label binary threshold optimizer with optional hierarchy."""
+
+    def __init__(
+        self,
+        *,
+        grid: int = 81,
+        low: float = 0.05,
+        high: float = 0.95,
+        min_support: int = 0,
+        fallback: float = 0.5,
+        hierarchy: Mapping[str, str] | None = None,
+    ) -> None:
+        self.grid = int(grid)
+        self.low = float(low)
+        self.high = float(high)
+        self.min_support = int(min_support)
+        self.fallback = float(fallback)
+        self.hierarchy = dict(hierarchy) if hierarchy else {}
+        self.classes_: list[str] | None = None
+        self.thresholds_: np.ndarray | None = None
+        self.fitted_: bool = False
+
+    def fit(
+        self,
+        proba: ArrayLike,
+        y: ArrayLike,
+        classes: Sequence[str] | None = None,
+    ) -> Self:
+        """Tune per-label F1 thresholds on held-out multi-label probabilities."""
+        scores = self._apply_hierarchy(_to_binary_matrix(proba, "proba"), classes)
+        self.thresholds_ = tune_multilabel_thresholds(
+            y,
+            scores,
+            grid=self.grid,
+            low=self.low,
+            high=self.high,
+            min_support=self.min_support,
+            fallback=self.fallback,
+        )
+        self.classes_ = (
+            [str(label) for label in classes]
+            if classes is not None
+            else [str(i) for i in range(scores.shape[1])]
+        )
+        self.fitted_ = True
+        return self
+
+    def predict_proba(self, proba: ArrayLike) -> NDArray[np.float64]:
+        """Return probability matrix after optional parent/child hierarchy clamping."""
+        matrix = _to_binary_matrix(proba, "proba")
+        return self._apply_hierarchy(matrix, self.classes_)
+
+    def predict(self, proba: ArrayLike) -> NDArray[np.int64]:
+        """Return binary multi-hot indicator predictions using fitted thresholds."""
+        if not self.fitted_ or self.thresholds_ is None:
+            raise RuntimeError("MultilabelThresholdOptimizer must be fitted first")
+        scores = self.predict_proba(proba)
+        if scores.shape[1] != self.thresholds_.size:
+            raise ValueError(
+                f"expected {self.thresholds_.size} columns, got {scores.shape[1]}"
+            )
+        return (scores >= self.thresholds_[None, :]).astype(np.int64)
+
+    def fit_predict(
+        self,
+        proba: ArrayLike,
+        y: ArrayLike,
+        classes: Sequence[str] | None = None,
+    ) -> NDArray[np.int64]:
+        """Tune thresholds and binarise *proba* in one step."""
+        return self.fit(proba, y, classes).predict(proba)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialise tuned thresholds and hierarchy settings to a plain dict."""
+        if not self.fitted_ or self.thresholds_ is None:
+            raise RuntimeError(
+                "MultilabelThresholdOptimizer must be fitted before serialising"
+            )
+        return {
+            "grid": self.grid,
+            "low": self.low,
+            "high": self.high,
+            "min_support": self.min_support,
+            "fallback": self.fallback,
+            "hierarchy": dict(self.hierarchy),
+            "classes": list(self.classes_ or []),
+            "thresholds": [float(v) for v in self.thresholds_.tolist()],
+        }
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> MultilabelThresholdOptimizer:
+        """Restore an optimizer from :meth:`to_dict`."""
+        obj = cls(
+            grid=int(payload.get("grid", 81)),
+            low=float(payload.get("low", 0.05)),
+            high=float(payload.get("high", 0.95)),
+            min_support=int(payload.get("min_support", 0)),
+            fallback=float(payload.get("fallback", 0.5)),
+            hierarchy=payload.get("hierarchy"),
+        )
+        obj.classes_ = [str(label) for label in payload.get("classes", [])] or None
+        obj.thresholds_ = np.asarray(payload["thresholds"], dtype=float)
+        obj.fitted_ = True
+        return obj
+
+    def save(self, path: str | Path) -> Path:
+        """Pickle the optimizer to disk."""
+        target = Path(path).expanduser()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("wb") as handle:
+            pickle.dump(self, handle)
+        return target
+
+    @classmethod
+    def load(cls, path: str | Path) -> MultilabelThresholdOptimizer:
+        """Load a pickled :class:`MultilabelThresholdOptimizer`."""
+        source = Path(path).expanduser()
+        with source.open("rb") as handle:
+            loaded = pickle.load(handle)
+        if not isinstance(loaded, cls):
+            raise TypeError(f"{source} does not hold a {cls.__name__}")
+        return loaded
+
+    def _apply_hierarchy(
+        self, matrix: NDArray[np.float64], classes: Sequence[str] | None
+    ) -> NDArray[np.float64]:
+        if not self.hierarchy or classes is None:
+            return matrix
+        return apply_label_hierarchy(matrix, classes, self.hierarchy)
+
+    def __repr__(self) -> str:
+        state = "fitted" if self.fitted_ else "unfitted"
+        return f"MultilabelThresholdOptimizer(min_support={self.min_support}, {state})"

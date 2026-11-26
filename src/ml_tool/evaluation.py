@@ -35,9 +35,12 @@ __all__ = ["evaluate_split", "split_metrics_frame", "toon_text"]
 
 def toon_text(payload: Any) -> str:
     """Encode a payload as TOON, after making every value JSON-safe."""
-    from toon import encode
+    from ml_tool._toon import toon_encode
 
-    return encode(json.loads(json.dumps(payload, default=str, ensure_ascii=False))) + "\n"
+    return (
+        toon_encode(json.loads(json.dumps(payload, default=str, ensure_ascii=False)))
+        + "\n"
+    )
 
 
 def _confusion_rows(

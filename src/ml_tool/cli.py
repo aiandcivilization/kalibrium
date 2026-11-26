@@ -8,8 +8,14 @@ os.environ.setdefault("TYPER_USE_RICH", "0")
 
 import sys
 
-import typer
-from cli_common.toon_help import install_toon_help_patch
+try:
+    import typer
+except ImportError as exc:  # pragma: no cover - optional [cli] extra
+    raise ImportError(
+        "ml-cli requires the [cli] extra: install with `pip install 'ml-tool[cli]'`"
+    ) from exc
+
+from ml_tool._toon import install_toon_help_patch
 from ml_tool.commands.data_config import config_app, data_app
 from ml_tool.commands.eval_metrics import calibrate_app, conformal_app, metrics_app
 from ml_tool.commands.hub_cmd import hub_app

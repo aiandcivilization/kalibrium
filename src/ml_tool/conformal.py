@@ -34,6 +34,8 @@ samples.
 from __future__ import annotations
 
 import math
+import pickle
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
@@ -255,6 +257,19 @@ class SplitConformalClassifier:
         labels = self.classes_.tolist()
         return [[labels[column] for column in np.flatnonzero(row)] for row in members]
 
+    def fit(self, proba_cal: ArrayLike, y_cal: ArrayLike, classes: ArrayLike) -> Self:
+        """Scikit-learn style alias for :meth:`conformalize`."""
+        return self.conformalize(proba_cal, y_cal, classes)
+
+    def save(self, path: str | Path) -> Path:
+        """Pickle the fitted conformal predictor to *path*."""
+        return _save_conformal(self, path)
+
+    @classmethod
+    def load(cls, path: str | Path) -> SplitConformalClassifier:
+        """Reload a pickled :class:`SplitConformalClassifier`."""
+        return _load_conformal(cls, path)
+
 
 def rps_scores(proba: ArrayLike) -> NDArray[np.float64]:
     """Ranked Probability Score conformity matrix ``(n, K)`` for ordered classes.
@@ -354,6 +369,19 @@ class RPSOrdinalConformal:
         labels = self.classes_.tolist()
         return [[labels[column] for column in np.flatnonzero(row)] for row in members]
 
+    def fit(self, proba_cal: ArrayLike, y_cal: ArrayLike, classes: ArrayLike) -> Self:
+        """Scikit-learn style alias for :meth:`conformalize`."""
+        return self.conformalize(proba_cal, y_cal, classes)
+
+    def save(self, path: str | Path) -> Path:
+        """Pickle the fitted ordinal conformal predictor to *path*."""
+        return _save_conformal(self, path)
+
+    @classmethod
+    def load(cls, path: str | Path) -> RPSOrdinalConformal:
+        """Reload a pickled :class:`RPSOrdinalConformal`."""
+        return _load_conformal(cls, path)
+
 
 # --------------------------------------------------------------------------- #
 # regression
@@ -385,6 +413,25 @@ class SplitConformalRegressor:
             raise RuntimeError("SplitConformalRegressor must be conformalized")
         predicted = np.asarray(y_pred, dtype=float).ravel()
         return predicted - self.qhat, predicted + self.qhat
+
+    def fit(self, y_pred_cal: ArrayLike, y_cal: ArrayLike) -> Self:
+        """Scikit-learn style alias for :meth:`conformalize`."""
+        return self.conformalize(y_pred_cal, y_cal)
+
+    def predict(
+        self, y_pred: ArrayLike
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Scikit-learn style alias for :meth:`predict_interval`."""
+        return self.predict_interval(y_pred)
+
+    def save(self, path: str | Path) -> Path:
+        """Pickle the fitted regressor to *path*."""
+        return _save_conformal(self, path)
+
+    @classmethod
+    def load(cls, path: str | Path) -> SplitConformalRegressor:
+        """Reload a pickled :class:`SplitConformalRegressor`."""
+        return _load_conformal(cls, path)
 
 
 class ConformalizedQuantileRegressor:
@@ -424,6 +471,42 @@ class ConformalizedQuantileRegressor:
         if low.size != high.size:
             raise ValueError("q_lo and q_hi have different lengths")
         return low - self.qhat, high + self.qhat
+
+    def fit(self, q_lo_cal: ArrayLike, q_hi_cal: ArrayLike, y_cal: ArrayLike) -> Self:
+        """Scikit-learn style alias for :meth:`conformalize`."""
+        return self.conformalize(q_lo_cal, q_hi_cal, y_cal)
+
+    def predict(
+        self, q_lo: ArrayLike, q_hi: ArrayLike
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Scikit-learn style alias for :meth:`predict_interval`."""
+        return self.predict_interval(q_lo, q_hi)
+
+    def save(self, path: str | Path) -> Path:
+        """Pickle the fitted CQR predictor to *path*."""
+        return _save_conformal(self, path)
+
+    @classmethod
+    def load(cls, path: str | Path) -> ConformalizedQuantileRegressor:
+        """Reload a pickled :class:`ConformalizedQuantileRegressor`."""
+        return _load_conformal(cls, path)
+
+
+def _save_conformal(obj: Any, path: str | Path) -> Path:
+    target = Path(path).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("wb") as handle:
+        pickle.dump(obj, handle)
+    return target
+
+
+def _load_conformal[T](cls: type[T], path: str | Path) -> T:
+    source = Path(path).expanduser()
+    with source.open("rb") as handle:
+        loaded = pickle.load(handle)
+    if not isinstance(loaded, cls):
+        raise TypeError(f"{source} does not hold a {cls.__name__}")
+    return loaded
 
 
 # --------------------------------------------------------------------------- #

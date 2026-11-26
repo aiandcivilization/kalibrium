@@ -6,8 +6,7 @@ from pathlib import Path
 from typing import Annotated, Any, Optional, cast
 
 import typer
-from cli_common.toon_output import render_data_as_toon
-from toon import encode as toon_encode
+from ml_tool._toon import render_data_as_toon, toon_encode
 
 from ml_tool.commands.shared import (
     _emit,

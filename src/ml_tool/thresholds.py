@@ -17,11 +17,16 @@ in log space followed by a deterministic coordinate refinement, reusing
 from __future__ import annotations
 
 import math
+import pickle
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 from ml_tool.metrics import classification_metrics
+
+if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
 
 # metric name -> (key returned by classification_metrics, sign)
 SCORE_KEYS: dict[str, tuple[str, float]] = {
@@ -251,3 +256,150 @@ def _validate_bounds(bounds: tuple[float, float]) -> tuple[float, float]:
     if not 0.0 < lower <= upper:
         raise ValueError(f"bounds must satisfy 0 < lower <= upper, got {bounds!r}")
     return lower, upper
+
+
+class ThresholdOptimizer:
+    """Scikit-learn style per-class multiplicative threshold optimizer.
+
+    Tunes thresholds ``t`` on a validation/calibration split so predictions follow
+    ``argmax(proba / t)`` toward the target metric without distorting the underlying
+    calibrated probabilities.
+    """
+
+    def __init__(
+        self,
+        metric: str = "f1_macro",
+        *,
+        n_trials: int = 200,
+        bounds: tuple[float, float] = (0.5, 1.5),
+        seed: int = 42,
+    ) -> None:
+        _score_function(metric)
+        _validate_bounds(bounds)
+        if n_trials < 0:
+            raise ValueError(f"n_trials must be >= 0, got {n_trials}")
+        self.metric = str(metric)
+        self.n_trials = int(n_trials)
+        self.bounds = (float(bounds[0]), float(bounds[1]))
+        self.seed = int(seed)
+        self.classes_: list[Any] | None = None
+        self.thresholds_: dict[Any, float] | None = None
+        self.vector_: np.ndarray | None = None
+        self.fitted_: bool = False
+
+    def fit(
+        self,
+        proba: ArrayLike,
+        y: ArrayLike,
+        classes: Sequence[Any] | None = None,
+    ) -> Self:
+        """Fit per-class thresholds on held-out probabilities and labels."""
+        matrix = np.asarray(proba, dtype=float)
+        if matrix.ndim != 2:
+            raise ValueError(f"proba must be 2D, got shape {matrix.shape}")
+        labels_arr = np.asarray(y, dtype=object).ravel()
+        if classes is None:
+            resolved_classes: list[Any] = list(range(matrix.shape[1]))
+        else:
+            resolved_classes = list(classes)
+        thresholds = optimize_class_thresholds(
+            labels_arr,
+            matrix,
+            resolved_classes,
+            metric=self.metric,
+            n_trials=self.n_trials,
+            bounds=self.bounds,
+            seed=self.seed,
+        )
+        self.classes_ = resolved_classes
+        self.thresholds_ = thresholds
+        self.vector_ = threshold_vector(thresholds, resolved_classes)
+        self.fitted_ = True
+        return self
+
+    def decision_function(self, proba: ArrayLike) -> np.ndarray:
+        """Return threshold-rescaled scores before argmax."""
+        if not self.fitted_ or self.classes_ is None or self.vector_ is None:
+            raise RuntimeError("ThresholdOptimizer must be fitted first")
+        matrix = _as_probability_matrix(np.asarray(proba, dtype=float), len(self.classes_))
+        return matrix / self.vector_[None, :]
+
+    def predict(self, proba: ArrayLike) -> np.ndarray:
+        """Predict class labels using the fitted multiplicative thresholds."""
+        if not self.fitted_ or self.classes_ is None or self.vector_ is None:
+            raise RuntimeError("ThresholdOptimizer must be fitted first")
+        return predict_with_thresholds(
+            np.asarray(proba, dtype=float), self.classes_, self.vector_
+        )
+
+    def fit_predict(
+        self,
+        proba: ArrayLike,
+        y: ArrayLike,
+        classes: Sequence[Any] | None = None,
+    ) -> np.ndarray:
+        """Fit thresholds and predict on the same probability matrix."""
+        return self.fit(proba, y, classes).predict(proba)
+
+    def score(self, proba: ArrayLike, y: ArrayLike) -> float:
+        """Evaluate the configured objective metric on predicted labels."""
+        score_fn = _score_function(self.metric)
+        truth = np.asarray(y, dtype=object).ravel()
+        return float(score_fn(truth, self.predict(proba)))
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialise optimizer configuration and learned thresholds to JSON-safe dict."""
+        if not self.fitted_ or self.classes_ is None or self.thresholds_ is None:
+            raise RuntimeError("ThresholdOptimizer must be fitted before serialising")
+        return {
+            "metric": self.metric,
+            "n_trials": self.n_trials,
+            "bounds": list(self.bounds),
+            "seed": self.seed,
+            "classes": [_unwrap(label) for label in self.classes_],
+            "thresholds": {
+                str(_unwrap(label)): float(val)
+                for label, val in self.thresholds_.items()
+            },
+        }
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, Any]) -> ThresholdOptimizer:
+        """Restore a fitted optimizer from :meth:`to_dict`."""
+        bounds = payload.get("bounds", (0.5, 1.5))
+        obj = cls(
+            metric=str(payload.get("metric", "f1_macro")),
+            n_trials=int(payload.get("n_trials", 200)),
+            bounds=(float(bounds[0]), float(bounds[1])),
+            seed=int(payload.get("seed", 42)),
+        )
+        classes = list(payload["classes"])
+        raw_thresh = dict(payload["thresholds"])
+        thresholds = {label: _lookup(raw_thresh, label) for label in classes}
+        obj.classes_ = classes
+        obj.thresholds_ = thresholds
+        obj.vector_ = threshold_vector(thresholds, classes)
+        obj.fitted_ = True
+        return obj
+
+    def save(self, path: str | Path) -> Path:
+        """Pickle the optimizer to disk."""
+        target = Path(path).expanduser()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("wb") as handle:
+            pickle.dump(self, handle)
+        return target
+
+    @classmethod
+    def load(cls, path: str | Path) -> ThresholdOptimizer:
+        """Load a pickled :class:`ThresholdOptimizer`."""
+        source = Path(path).expanduser()
+        with source.open("rb") as handle:
+            loaded = pickle.load(handle)
+        if not isinstance(loaded, cls):
+            raise TypeError(f"{source} does not hold a {cls.__name__}")
+        return loaded
+
+    def __repr__(self) -> str:
+        state = "fitted" if self.fitted_ else "unfitted"
+        return f"ThresholdOptimizer(metric={self.metric!r}, {state})"

@@ -42,9 +42,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from toon import encode as toon_encode
-
+from ml_tool import _toon as toon_query
 from ml_tool import configs, layout
+from ml_tool._toon import toon_encode
 from ml_tool.hashing import file_sha256
 from ml_tool.ontology import MetricValue
 from ml_tool.store import Store, now_iso
@@ -222,8 +222,6 @@ def _run(
 
 def _decode(text: str) -> Any:
     """Decode a TOON payload, tolerating the plain sentences gpu-cli prints."""
-    from cli_common import toon_query
-
     stripped = text.strip()
     if not stripped:
         return {}
@@ -1506,8 +1504,6 @@ def _accelerator_label(live: dict[str, Any], requested: str) -> str:
 
 def _remote_payload(text: str) -> Any:
     """Decode the marked TOON payload of the remote entry point."""
-    from cli_common import toon_query
-
     start = text.find(PAYLOAD_MARKER)
     if start < 0:
         raise RemoteError(

@@ -367,9 +367,12 @@ class RunHandle:
                 evaluation.toon_text(report), encoding="utf-8"
             )
         if figures and task == "classification":
-            summary["figures"] = self._evaluation_figures(
-                split, y_true, y_pred, classes
-            )
+            try:
+                summary["figures"] = self._evaluation_figures(
+                    split, y_true, y_pred, classes
+                )
+            except ImportError:
+                summary["figures"] = []
         return summary
 
     def _evaluation_figures(
