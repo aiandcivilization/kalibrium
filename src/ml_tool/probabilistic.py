@@ -24,7 +24,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
-import pandas as pd
+import polars as pl
 from ml_tool.metrics import pinball_loss, winkler_score
 
 DEFAULT_QUANTILES: tuple[float, ...] = (0.1, 0.5, 0.9)
@@ -252,9 +252,7 @@ class QuantileRegressionAveraging:
             )
         predictions = np.column_stack(
             [
-                matrix[
-                    :, index * self.n_members_ : (index + 1) * self.n_members_
-                ]
+                matrix[:, index * self.n_members_ : (index + 1) * self.n_members_]
                 @ self.coef_[level]
                 + self.intercept_[level]
                 for index, level in enumerate(self.quantiles)
@@ -264,7 +262,7 @@ class QuantileRegressionAveraging:
             predictions = fix_quantile_crossing(predictions, self.fix_crossing)
         return predictions
 
-    def coef_frame(self) -> pd.DataFrame:
+    def coef_frame(self) -> pl.DataFrame:
         """One row per member and target level."""
         if not self.coef_:
             raise RuntimeError("call fit first")
@@ -274,8 +272,10 @@ class QuantileRegressionAveraging:
                 index * self.n_members_ : (index + 1) * self.n_members_
             ]
             for name, weight in zip(block, self.coef_[level], strict=False):
-                rows.append({"quantile": level, "feature": name, "weight": float(weight)})
-        return pd.DataFrame(rows)
+                rows.append(
+                    {"quantile": level, "feature": name, "weight": float(weight)}
+                )
+        return pl.DataFrame(rows)
 
 
 def _member_matrix(
@@ -335,17 +335,35 @@ def _member_matrix(
     return np.column_stack(columns), names
 
 
-def _quantile_lp(design: np.ndarray, target: np.ndarray, level: float) -> tuple[np.ndarray, float]:
-    """Pinball-loss LP fallback used when scikit-learn cannot solve."""
+def _quantile_lp(
+    design: np.ndarray, target: np.ndarray, level: float
+) -> tuple[np.ndarray, float]:
+    """Pinball-loss LP fallback used when scikit-learn cannot solve.
+
+    Purpose: fit an intercept alongside the member weights so the fallback has
+    the same affine model as sklearn's QuantileRegressor.
+    Logic: append a column of ones to the design, solve the pinball LP, then
+    split the full coefficient vector into member weights and intercept.
+
+    Args:
+        design: Row-major member prediction matrix without an intercept column.
+        target: Observed target vector.
+        level: Quantile level in (0, 1).
+
+    Returns:
+        ``(coef, intercept)`` matching the sklearn fit contract.
+    """
     from scipy.optimize import linprog
 
     n_rows, n_features = design.shape
+    full_design = np.hstack([design, np.ones((n_rows, 1), dtype=float)])
     identity = np.eye(n_rows)
-    equality = np.hstack([design, identity, -identity])
+    equality = np.hstack([full_design, identity, -identity])
+    n_params = n_features + 1
     cost = np.concatenate(
-        [np.zeros(n_features), level * np.ones(n_rows), (1.0 - level) * np.ones(n_rows)]
+        [np.zeros(n_params), level * np.ones(n_rows), (1.0 - level) * np.ones(n_rows)]
     )
-    bounds = [(None, None)] * n_features + [(0.0, None)] * (2 * n_rows)
+    bounds = [(None, None)] * n_params + [(0.0, None)] * (2 * n_rows)
     result = linprog(
         cost,
         A_eq=equality,
@@ -355,8 +373,8 @@ def _quantile_lp(design: np.ndarray, target: np.ndarray, level: float) -> tuple[
     )
     if not result.success:
         raise RuntimeError(f"quantile LP failed: {result.message}")
-    coef = np.asarray(result.x[:n_features], dtype=float)
-    return coef, 0.0
+    full_coef = np.asarray(result.x[:n_params], dtype=float)
+    return full_coef[:n_features], float(full_coef[-1])
 
 
 # ---------------------------------------------------------------------------
@@ -376,7 +394,10 @@ def crps_from_quantiles(
     target = _as_target(y, matrix.shape[0])
     levels = _validate_quantiles(quantiles)
     losses = np.asarray(
-        [pinball_loss(target, matrix[:, index], level) for index, level in enumerate(levels)]
+        [
+            pinball_loss(target, matrix[:, index], level)
+            for index, level in enumerate(levels)
+        ]
     )
     weights = _trapezoid_weights(levels)
     return float(2.0 * np.sum(weights * losses))
@@ -386,7 +407,7 @@ def pinball_by_quantile(
     y: Sequence[float] | np.ndarray,
     q_preds: Any,
     quantiles: Sequence[float] = DEFAULT_QUANTILES,
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """Pinball loss, observed coverage and bias per quantile level."""
     matrix = _as_quantile_matrix(q_preds, quantiles)
     target = _as_target(y, matrix.shape[0])
@@ -403,7 +424,7 @@ def pinball_by_quantile(
                 "bias": float(np.mean(predictions) - np.mean(target)),
             }
         )
-    return pd.DataFrame(rows)
+    return pl.DataFrame(rows)
 
 
 def interval_score(
@@ -443,13 +464,15 @@ def quantile_reliability(
     y: Sequence[float] | np.ndarray,
     q_preds: Any,
     quantiles: Sequence[float] = DEFAULT_QUANTILES,
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """Nominal level versus empirical ``P(y <= q_pred)``."""
     matrix = _as_quantile_matrix(q_preds, quantiles)
     target = _as_target(y, matrix.shape[0])
     levels = _validate_quantiles(quantiles)
-    observed = [float(np.mean(target <= matrix[:, index])) for index in range(levels.size)]
-    return pd.DataFrame(
+    observed = [
+        float(np.mean(target <= matrix[:, index])) for index in range(levels.size)
+    ]
+    return pl.DataFrame(
         {
             "nominal": levels,
             "observed": observed,
@@ -463,7 +486,7 @@ def coverage_by_group(
     lo: Sequence[float] | np.ndarray,
     hi: Sequence[float] | np.ndarray,
     groups: Sequence[Any] | np.ndarray,
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """Empirical coverage and width of ``[lo, hi]`` per group.
 
     Returns:
@@ -476,7 +499,7 @@ def coverage_by_group(
     keys = np.asarray(groups).ravel()
     if not (low.size == high.size == target.size == keys.size):
         raise ValueError("y, lo, hi and groups must have the same length")
-    frame = pd.DataFrame(
+    frame = pl.DataFrame(
         {
             "group": keys,
             "covered": (target >= low) & (target <= high),
@@ -484,17 +507,106 @@ def coverage_by_group(
         }
     )
     return (
-        frame.groupby("group", observed=True, dropna=False)
+        frame.group_by("group")
         .agg(
-            n=("covered", "size"),
-            coverage=("covered", "mean"),
-            mean_width=("width", "mean"),
-            missed=("covered", lambda values: int((~values).sum())),
+            pl.len().cast(pl.Int64).alias("n"),
+            pl.col("covered").cast(pl.Float64).mean().alias("coverage"),
+            pl.col("width").mean().alias("mean_width"),
+            (~pl.col("covered")).cast(pl.Int64).sum().alias("missed"),
         )
-        .reset_index()
-        .sort_values("group")
-        .reset_index(drop=True)
+        .sort("group", nulls_last=True)
     )
+
+
+def grouped_quantile_metrics(
+    frame: pl.DataFrame,
+    y_col: str,
+    q_cols: Sequence[str],
+    quantiles: Sequence[float] = DEFAULT_QUANTILES,
+    group_col: str | Sequence[str] = (),
+    alpha: float = 0.2,
+) -> pl.DataFrame:
+    """Per-group quantile forecast diagnostics for time-series slices.
+
+    Purpose: expose Winkler, coverage, interval width, pinball and CRPS by
+    day, hour, lead time or regime without duplicating metric formulas in labs.
+    Logic: group the frame, then score each group with the same interval-score
+    and quantile-loss primitives used by the scalar report.
+
+    Args:
+        frame: Polars DataFrame containing target, quantile predictions and
+            grouping columns.
+        y_col: Observed target column.
+        q_cols: Quantile prediction columns in increasing level order.
+        quantiles: Levels matching ``q_cols``.
+        group_col: One grouping column or a sequence of grouping columns; an
+            empty sequence scores the whole frame as one group.
+        alpha: Miscoverage level for the central Winkler interval.
+
+    Returns:
+        Polars DataFrame with group columns, ``n``, ``winkler``,
+        ``coverage``, ``mean_width``, ``pinball_mean`` and ``crps``.
+    """
+    if not isinstance(frame, pl.DataFrame):
+        raise TypeError("grouped_quantile_metrics requires a polars DataFrame")
+    levels = _validate_quantiles(quantiles)
+    if len(q_cols) != levels.size:
+        raise ValueError("q_cols and quantiles must have the same length")
+    required = [y_col, *q_cols]
+    group_cols = (
+        [group_col] if isinstance(group_col, str) and group_col else list(group_col)
+    )
+    required.extend(group_cols)
+    missing = sorted(name for name in required if name not in frame.columns)
+    if missing:
+        raise ValueError(f"missing column(s) in frame: {missing}")
+    if not 0.0 < alpha < 1.0:
+        raise ValueError("alpha must be in (0, 1)")
+    lower_level = alpha / 2.0
+    upper_level = 1.0 - alpha / 2.0
+    lower_idx = int(np.argmin(np.abs(levels - lower_level)))
+    upper_idx = int(np.argmin(np.abs(levels - upper_level)))
+    if not np.isclose(levels[lower_idx], lower_level) or not np.isclose(
+        levels[upper_idx], upper_level
+    ):
+        raise ValueError(
+            "quantiles must include the central interval bounds "
+            f"({lower_level:g}, {upper_level:g}) for alpha={alpha:g}"
+        )
+
+    def score(part: pl.DataFrame) -> dict[str, Any]:
+        observed = part[y_col].cast(pl.Float64).to_numpy()
+        matrix = part.select(list(q_cols)).to_numpy().astype(float)
+        low = matrix[:, lower_idx]
+        high = matrix[:, upper_idx]
+        covered = (observed >= low) & (observed <= high)
+        pinball = float(
+            np.mean(
+                [
+                    pinball_loss(observed, matrix[:, index], float(level))
+                    for index, level in enumerate(levels)
+                ]
+            )
+        )
+        return {
+            "n": int(part.height),
+            "winkler": float(interval_score(observed, low, high, alpha)),
+            "coverage": float(np.mean(covered)) if observed.size else float("nan"),
+            "mean_width": float(np.mean(high - low)) if observed.size else float("nan"),
+            "pinball_mean": pinball,
+            "crps": float(crps_from_quantiles(observed, matrix, levels)),
+        }
+
+    if not group_cols:
+        return pl.DataFrame([score(frame)])
+    rows: list[dict[str, Any]] = []
+    for part in frame.partition_by(group_cols, maintain_order=True, as_dict=False):
+        row: dict[str, Any] = {name: part[name][0] for name in group_cols}
+        row.update(score(part))
+        rows.append(row)
+    if not rows:
+        return pl.DataFrame()
+    return pl.DataFrame(rows).sort(group_cols, nulls_last=True)
 
 
 def quantile_metrics_report(
@@ -508,6 +620,10 @@ def quantile_metrics_report(
     ``crps``, ``crossing_rate``, ``interval_80``, ``interval_90`` (each with
     ``coverage``, ``mean_width``, ``winkler`` or ``None``) and ``pit``
     (``mean``, ``ks_stat``, ``ks_pvalue``, ``tail_mass``).
+
+    Note: the PIT KS statistic is distorted for coarse quantile grids fewer
+    than five levels because ``pit_values`` linearly interpolates between
+    the supplied quantiles. Prefer grouped calibration diagnostics there.
     """
     matrix = _as_quantile_matrix(q_preds, quantiles)
     target = _as_target(y, matrix.shape[0])
@@ -582,7 +698,7 @@ def top_k_confidence(proba: Any, k: int = 2) -> np.ndarray:
 
 def predictive_summary(
     proba: Any, classes: Sequence[Any] | None = None
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """One row per observation: predicted class, confidence, margin, entropy."""
     matrix = _as_probabilities(proba)
     labels = (
@@ -595,7 +711,7 @@ def predictive_summary(
     order = np.argsort(-matrix, axis=1)
     top = order[:, 0]
     second = order[:, 1] if matrix.shape[1] > 1 else order[:, 0]
-    return pd.DataFrame(
+    return pl.DataFrame(
         {
             "predicted_class": [labels[index] for index in top],
             "confidence": matrix[np.arange(matrix.shape[0]), top],

@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import pandas as pd
+import polars as pl
 from ml_tool.splits import (
     KFoldSplitter,
     SplitError,
@@ -49,8 +49,8 @@ class Fold:
     """One fold of a k-fold draw: the rows that train, the rows that score."""
 
     index: int
-    train: pd.DataFrame
-    valid: pd.DataFrame
+    train: pl.DataFrame
+    valid: pl.DataFrame
 
     @property
     def n_train(self) -> int:
@@ -73,7 +73,7 @@ class Dataset:
     unit that must never be split (a verbatim, a customer, a case).
     """
 
-    frame: pd.DataFrame
+    frame: pl.DataFrame
     name: str = ""
     key: str | None = None
     target: str | None = None
@@ -83,9 +83,9 @@ class Dataset:
 
     # -- construction --------------------------------------------------------
     def __post_init__(self) -> None:
-        if not isinstance(self.frame, pd.DataFrame):
-            raise SplitError("Dataset.frame must be a pandas DataFrame")
-        if self.frame.empty:
+        if not isinstance(self.frame, pl.DataFrame):
+            raise SplitError("Dataset.frame must be a polars DataFrame")
+        if self.frame.is_empty():
             raise SplitError(f"{self.name or 'dataset'} is empty")
         for role, column in (
             ("key", self.key),
@@ -99,7 +99,7 @@ class Dataset:
                 )
 
     @classmethod
-    def from_frame(cls, frame: pd.DataFrame, **kwargs: Any) -> Dataset:
+    def from_frame(cls, frame: pl.DataFrame, **kwargs: Any) -> Dataset:
         """Wrap an in-memory frame."""
         return cls(frame=frame, **kwargs)
 
@@ -159,30 +159,44 @@ class Dataset:
 
     def summary(self) -> dict[str, Any]:
         """Rows, period and target distribution, for a manifest."""
-        dates = (
-            pd.to_datetime(self.frame[self.time], errors="coerce")
-            if self.time
-            else None
-        )
+        dates = None
+        if self.time:
+            time_values = self.frame[self.time]
+            if time_values.dtype == pl.Date:
+                dates = time_values
+            elif isinstance(time_values.dtype, pl.Datetime):
+                dates = time_values.dt.date()
+            else:
+                dates = (
+                    time_values.cast(pl.String).str.to_datetime(strict=False).dt.date()
+                )
+        period = None
+        if dates is not None:
+            start = dates.min()
+            end = dates.max()
+            period = [
+                "NaT" if start is None else str(start),
+                "NaT" if end is None else str(end),
+            ]
+        target_distribution = None
+        if self.target:
+            counts = self.frame[self.target].drop_nulls().value_counts()
+            target_distribution = {
+                str(key): int(count)
+                for key, count in sorted(
+                    counts.iter_rows(), key=lambda pair: -int(pair[1])
+                )
+            }
         return {
             "name": self.name,
-            "rows": int(len(self.frame)),
-            "columns": int(self.frame.shape[1]),
+            "rows": int(self.frame.height),
+            "columns": int(self.frame.width),
             "key": self.key,
             "target": self.target,
             "time": self.time,
             "group": self.group,
-            "period": [str(dates.min().date()), str(dates.max().date())]
-            if dates is not None
-            else None,
-            "target_distribution": (
-                {
-                    str(k): int(v)
-                    for k, v in self.frame[self.target].value_counts().items()
-                }
-                if self.target
-                else None
-            ),
+            "period": period,
+            "target_distribution": target_distribution,
         }
 
     # -- splits --------------------------------------------------------------
@@ -195,7 +209,7 @@ class Dataset:
         seed: int = 42,
         stratify: bool | str | None = None,
         group: bool | str | None = None,
-    ) -> dict[str, pd.DataFrame]:
+    ) -> dict[str, pl.DataFrame]:
         """One draw, by ``random`` or ``temporal``; returns ``{role: frame}``."""
         return split_frame(
             self.frame,
@@ -217,7 +231,7 @@ class Dataset:
         seed: int = 42,
         stratify: bool | str | None = None,
         group: bool | str | None = None,
-    ) -> dict[str, pd.DataFrame]:
+    ) -> dict[str, pl.DataFrame]:
         """Random holdout by percentage, optionally stratified and grouped."""
         return self.holdout(
             "random",
@@ -234,7 +248,7 @@ class Dataset:
         test_size: float = 0.2,
         valid_size: float = 0.0,
         keep_groups_together: bool = True,
-    ) -> dict[str, pd.DataFrame]:
+    ) -> dict[str, pl.DataFrame]:
         """Last share of the timeline becomes test, the share before it validation.
 
         A temporal cut lands inside groups (the same verbatim written twice, one
@@ -247,7 +261,7 @@ class Dataset:
         parts = self.holdout("temporal", test_size=test_size, valid_size=valid_size)
         if keep_groups_together and self.group:
             parts = keep_groups_together_across(parts, self.group, self.key)
-            empty = [role for role, frame in parts.items() if frame.empty]
+            empty = [role for role, frame in parts.items() if frame.is_empty()]
             if empty:
                 raise SplitError(
                     f"keeping {self.group!r} whole emptied {empty}: this group spans "
@@ -304,7 +318,7 @@ class Dataset:
 
     # -- persistence ---------------------------------------------------------
     def write(
-        self, parts: Mapping[str, pd.DataFrame], directory: str | Path
+        self, parts: Mapping[str, pl.DataFrame], directory: str | Path
     ) -> dict[str, Any]:
         """Write one parquet per role plus the manifest that pins the draw."""
         from ml_tool.splits import write_splits
@@ -327,8 +341,8 @@ class Dataset:
 
 
 def keep_groups_together_across(
-    parts: Mapping[str, pd.DataFrame], group_col: str, key_col: str | None = None
-) -> dict[str, pd.DataFrame]:
+    parts: Mapping[str, pl.DataFrame], group_col: str, key_col: str | None = None
+) -> dict[str, pl.DataFrame]:
     """Move a straddling group into the later role: train -> valid -> test.
 
     A temporal cut is by date, so the same verbatim can land on both sides. The
@@ -336,33 +350,34 @@ def keep_groups_together_across(
     in two roles.
     """
     ordered = [role for role in ROLES if role in parts]
-    moved = {role: parts[role].copy() for role in ordered}
+    moved = {role: parts[role].clone() for role in ordered}
+
+    def group_strings(role: str) -> pl.Series:
+        return moved[role][group_col].cast(pl.String).fill_null("nan")
+
     for earlier, later in zip(ordered, ordered[1:], strict=False):
-        shared = set(moved[earlier][group_col].astype(str)) & set(
-            moved[later][group_col].astype(str)
+        shared = set(group_strings(earlier).to_list()) & set(
+            group_strings(later).to_list()
         )
         if not shared:
             continue
-        mask = moved[earlier][group_col].astype(str).isin(shared)
-        moved[later] = pd.concat(
-            [moved[later], moved[earlier].loc[mask]], ignore_index=True
-        )
-        moved[earlier] = moved[earlier].loc[~mask].reset_index(drop=True)
+        mask = group_strings(earlier).is_in(list(shared)).fill_null(False)
+        moved[later] = pl.concat([moved[later], moved[earlier].filter(mask)])
+        moved[earlier] = moved[earlier].filter(~mask)
     if len(ordered) >= 3:
         first, last = ordered[0], ordered[-1]
-        shared = set(moved[first][group_col].astype(str)) & set(
-            moved[last][group_col].astype(str)
+        shared = set(group_strings(first).to_list()) & set(
+            group_strings(last).to_list()
         )
         if shared:
-            mask = moved[first][group_col].astype(str).isin(shared)
-            moved[last] = pd.concat(
-                [moved[last], moved[first].loc[mask]], ignore_index=True
-            )
-            moved[first] = moved[first].loc[~mask].reset_index(drop=True)
+            mask = group_strings(first).is_in(list(shared)).fill_null(False)
+            moved[last] = pl.concat([moved[last], moved[first].filter(mask)])
+            moved[first] = moved[first].filter(~mask)
     if key_col:
         seen: dict[str, str] = {}
         for role in ordered:
-            for value in moved[role][key_col].astype(str):
+            key_values = moved[role][key_col].cast(pl.String).fill_null("nan")
+            for value in key_values.to_list():
                 previous = seen.get(value)
                 if previous is not None:
                     raise SplitError(

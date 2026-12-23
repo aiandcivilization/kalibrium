@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
+from ml_tool import configs, layout
 from ml_tool.hashing import file_sha256
 from ml_tool.ontology import (
     Checkpoint,
@@ -35,8 +36,6 @@ from ml_tool.ontology import (
     RunStatus,
 )
 from ml_tool.store import Store, find_root, now_iso
-
-from ml_tool import configs, layout
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -384,7 +383,6 @@ class RunHandle:
     ) -> list[str]:
         """Render the confusion pair and the reliability curve of one split."""
         import matplotlib.pyplot as plt
-
         from ml_tool import metrics as metric_ops
         from ml_tool import plots
 
@@ -399,9 +397,9 @@ class RunHandle:
         written.append(str(path))
         curve_path = self.dir / split / "reliability.csv"
         if curve_path.exists():
-            import pandas as pd
+            import polars as pl
 
-            curve = pd.read_csv(curve_path)
+            curve = pl.read_csv(curve_path)
             figure = plots.plot_reliability_diagram(curve)
             path = plots.save_figure(figure, target / "reliability.png")
             plt.close(figure)

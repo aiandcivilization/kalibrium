@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import pandas as pd
+import polars as pl
 
 if TYPE_CHECKING:
     from ml_tool.store import Store
@@ -31,10 +31,13 @@ if TYPE_CHECKING:
 __all__ = [
     "ExplicitSplitter",
     "KFoldSplitter",
+    "PurgedTimeSeriesSplitter",
     "RandomSplitter",
     "SplitError",
     "SplitPlan",
     "TemporalSplitter",
+    "WalkForwardSplitter",
+    "audit_temporal_split",
     "describe_splits",
     "fold_frame",
     "read_source",
@@ -50,9 +53,9 @@ class SplitError(ValueError):
     """A split that cannot be produced or that would leak rows."""
 
 
-def _as_frame(value: Any) -> pd.DataFrame:
-    if not isinstance(value, pd.DataFrame):
-        raise SplitError("splits work on pandas DataFrames")
+def _as_frame(value: Any) -> pl.DataFrame:
+    if not isinstance(value, pl.DataFrame):
+        raise SplitError("splits work on polars DataFrames")
     return value
 
 
@@ -66,17 +69,17 @@ def _fraction(value: Any, name: str) -> float:
     return number
 
 
-def _check_roles(parts: Mapping[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
+def _check_roles(parts: Mapping[str, pl.DataFrame]) -> dict[str, pl.DataFrame]:
     missing = [role for role in ("train", "test") if role not in parts]
     if missing:
         raise SplitError(f"a split needs {missing}; got {sorted(parts)}")
-    empty = [role for role, frame in parts.items() if frame.empty]
+    empty = [role for role, frame in parts.items() if frame.is_empty()]
     if empty:
         raise SplitError(f"empty split(s): {empty}")
-    return {role: frame.reset_index(drop=True) for role, frame in parts.items()}
+    return {role: frame for role, frame in parts.items()}
 
 
-def _assert_disjoint(parts: Mapping[str, pd.DataFrame], key: str | None) -> None:
+def _assert_disjoint(parts: Mapping[str, pl.DataFrame], key: str | None) -> None:
     """Refuse a split that repeats a row in two roles."""
     if not key:
         return
@@ -84,13 +87,18 @@ def _assert_disjoint(parts: Mapping[str, pd.DataFrame], key: str | None) -> None
     for role, frame in parts.items():
         if key not in frame.columns:
             raise SplitError(f"key column {key!r} is absent from the {role} split")
-        for value in frame[key].tolist():
+        for value in frame[key].to_list():
             previous = seen.get(value)
             if previous is not None:
                 raise SplitError(
                     f"{key}={value!r} appears in both {previous} and {role}"
                 )
             seen[value] = role
+
+
+def _take_rows(frame: pl.DataFrame, indices: np.ndarray | list[int]) -> pl.DataFrame:
+    """Return the rows of ``frame`` at the given positional indices."""
+    return frame.gather([int(index) for index in indices])
 
 
 @dataclass
@@ -100,11 +108,15 @@ class SplitPlan:
     method: str = "explicit"
     test_size: float = 0.2
     valid_size: float = 0.0
+    calib_size: float = 0.0
     seed: int = 42
     stratify: str | None = None
     group_col: str | None = None
     time_col: str | None = None
     key_col: str | None = None
+    gap: int = 0
+    embargo: int = 0
+    by_timestamp: bool = True
     role_sources: dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -112,11 +124,15 @@ class SplitPlan:
             "method": self.method,
             "test_size": self.test_size,
             "valid_size": self.valid_size,
+            "calib_size": self.calib_size,
             "seed": self.seed,
             "stratify": self.stratify,
             "group_col": self.group_col,
             "time_col": self.time_col,
             "key_col": self.key_col,
+            "gap": self.gap,
+            "embargo": self.embargo,
+            "by_timestamp": self.by_timestamp,
             "roles": dict(self.role_sources),
         }
 
@@ -126,10 +142,10 @@ class ExplicitSplitter:
 
     method = "explicit"
 
-    def __init__(self, parts: Mapping[str, pd.DataFrame]) -> None:
-        self.parts = {role: _as_frame(frame).copy() for role, frame in parts.items()}
+    def __init__(self, parts: Mapping[str, pl.DataFrame]) -> None:
+        self.parts = {role: _as_frame(frame).clone() for role, frame in parts.items()}
 
-    def split(self, frame: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
+    def split(self, frame: pl.DataFrame | None = None) -> dict[str, pl.DataFrame]:
         if frame is not None and self.parts:
             raise SplitError("an explicit split already holds its frames")
         return _check_roles(self.parts)
@@ -158,9 +174,9 @@ class RandomSplitter:
         self.group_col = group_col
         self.key_col = key_col
 
-    def split(self, frame: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
-        data = _as_frame(frame).reset_index(drop=True)
-        if data.empty:
+    def split(self, frame: pl.DataFrame | None = None) -> dict[str, pl.DataFrame]:
+        data = _as_frame(frame)
+        if data.is_empty():
             raise SplitError("cannot split an empty frame")
         if self.group_col is not None:
             parts = self._group_split(data)
@@ -169,43 +185,52 @@ class RandomSplitter:
         _assert_disjoint(parts, self.key_col)
         return parts
 
-    def _row_split(self, data: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    def _row_split(self, data: pl.DataFrame) -> dict[str, pl.DataFrame]:
         from sklearn.model_selection import train_test_split
 
         stratify = None
         if self.stratify and self.stratify in data.columns:
-            stratify = data[self.stratify].astype(str)
-            if stratify.value_counts().min() < 2:
+            labels = data[self.stratify].cast(pl.String).fill_null("nan")
+            if int(labels.value_counts()["count"].min()) < 2:
                 stratify = None
-        rest, test = train_test_split(
-            data,
+            else:
+                stratify = labels.to_numpy()
+        indices = np.arange(data.height)
+        rest_index, test_index = train_test_split(
+            indices,
             test_size=self.test_size,
             random_state=self.seed,
             shuffle=True,
             stratify=stratify,
         )
-        parts: dict[str, pd.DataFrame] = {"test": test}
+        rest = _take_rows(data, rest_index)
+        parts: dict[str, pl.DataFrame] = {"test": _take_rows(data, test_index)}
         if self.valid_size > 0:
             share = self.valid_size / (1.0 - self.test_size)
-            train, valid = train_test_split(
-                rest,
+            stratify_rest = (
+                rest[self.stratify].cast(pl.String).fill_null("nan").to_numpy()
+                if stratify is not None and self.stratify in rest.columns
+                else None
+            )
+            train_index, valid_index = train_test_split(
+                rest_index,
                 test_size=share,
                 random_state=self.seed,
                 shuffle=True,
-                stratify=rest[self.stratify].astype(str)
-                if stratify is not None and self.stratify in rest.columns
-                else None,
+                stratify=stratify_rest,
             )
-            parts["train"] = train
-            parts["valid"] = valid
+            parts["train"] = _take_rows(data, train_index)
+            parts["valid"] = _take_rows(data, valid_index)
         else:
             parts["train"] = rest
         return _check_roles(parts)
 
-    def _group_split(self, data: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    def _group_split(self, data: pl.DataFrame) -> dict[str, pl.DataFrame]:
         if self.group_col not in data.columns:
             raise SplitError(f"group column {self.group_col!r} is absent")
-        groups = np.array(sorted(data[self.group_col].dropna().unique()), dtype=object)
+        groups = np.array(
+            sorted(data[self.group_col].drop_nulls().unique().to_list()), dtype=object
+        )
         if groups.size < 3:
             raise SplitError(
                 f"need at least three {self.group_col!r} groups to split, got {groups.size}"
@@ -218,17 +243,42 @@ class RandomSplitter:
             n_test = max(1, groups.size - n_valid - 1)
         test_groups = set(groups[:n_test])
         valid_groups = set(groups[n_test : n_test + n_valid])
+        in_test = data[self.group_col].is_in(list(test_groups)).fill_null(False)
+        in_test_or_valid = (
+            data[self.group_col]
+            .is_in(list(test_groups | valid_groups))
+            .fill_null(False)
+        )
         parts = {
-            "test": data[data[self.group_col].isin(test_groups)],
-            "train": data[~data[self.group_col].isin(test_groups | valid_groups)],
+            "test": data.filter(in_test),
+            "train": data.filter(~in_test_or_valid),
         }
         if n_valid:
-            parts["valid"] = data[data[self.group_col].isin(valid_groups)]
+            parts["valid"] = data.filter(
+                data[self.group_col].is_in(list(valid_groups)).fill_null(False)
+            )
         return _check_roles(parts)
 
 
 class TemporalSplitter:
-    """Last ``test_size`` share of a time column becomes the test set."""
+    """Chronological holdout with optional gap/embargo and timestamp-aligned cuts.
+
+    Purpose: prevent future leakage across train/calibration/validation/test
+    boundaries for time-series studies. Cuts are aligned on unique timestamps
+    by default so panel rows sharing one timestamp stay in the same role, and
+    ``gap + embargo`` rows/timestamps are dropped between adjacent roles.
+
+    Args:
+        time_col: Column used to sort and cut rows.
+        test_size: Fraction of unique timestamps (or rows when
+            ``by_timestamp=False``) reserved for the test role.
+        valid_size: Fraction reserved for the validation role.
+        calib_size: Fraction reserved for an isolated calibration role.
+        key_col: Optional row key checked for cross-role duplicates.
+        gap: Number of units dropped between adjacent roles (use horizon).
+        embargo: Extra number of units dropped at each boundary.
+        by_timestamp: Cut on unique sorted timestamps instead of row count.
+    """
 
     method = "temporal"
 
@@ -237,36 +287,294 @@ class TemporalSplitter:
         time_col: str,
         test_size: float = 0.2,
         valid_size: float = 0.0,
+        calib_size: float = 0.0,
         key_col: str | None = None,
+        gap: int = 0,
+        embargo: int = 0,
+        by_timestamp: bool = True,
     ) -> None:
         self.time_col = time_col
         self.test_size = _fraction(test_size, "test_size")
         self.valid_size = _fraction(valid_size, "valid_size")
-        if self.test_size + self.valid_size >= 1.0:
-            raise SplitError("test_size + valid_size must stay below 1")
+        self.calib_size = _fraction(calib_size, "calib_size")
+        if self.test_size + self.valid_size + self.calib_size >= 1.0:
+            raise SplitError("test_size + valid_size + calib_size must stay below 1")
+        if int(gap) != gap or gap < 0:
+            raise SplitError(f"gap must be a non-negative integer, got {gap!r}")
+        if int(embargo) != embargo or embargo < 0:
+            raise SplitError(f"embargo must be a non-negative integer, got {embargo!r}")
         self.key_col = key_col
+        self.gap = int(gap)
+        self.embargo = int(embargo)
+        self.by_timestamp = bool(by_timestamp)
+        self._boundary_gap = self.gap + self.embargo
 
-    def split(self, frame: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
-        data = _as_frame(frame).copy()
+    def _split_by_timestamp(self, data: pl.DataFrame) -> dict[str, pl.DataFrame]:
+        """Cut on unique sorted timestamps without splitting panel rows."""
+        if data[self.time_col].null_count():
+            raise SplitError(f"time column {self.time_col!r} contains null values")
+        times = data[self.time_col].unique(maintain_order=True)
+        n_units = times.len()
+        n_test = max(1, int(round(n_units * self.test_size)))
+        n_valid = int(round(n_units * self.valid_size))
+        n_calib = int(round(n_units * self.calib_size))
+        boundaries = 1 + int(n_valid > 0) + int(n_calib > 0)
+        n_train = n_units - n_test - n_valid - n_calib - self._boundary_gap * boundaries
+        if n_train < 1:
+            raise SplitError("gap and holdout sizes leave no training timestamps")
+        cursor = 0
+        train_end = times[cursor + n_train - 1]
+        parts: dict[str, pl.DataFrame] = {
+            "train": data.filter(pl.col(self.time_col) <= train_end)
+        }
+        cursor += n_train + self._boundary_gap
+        if n_calib > 0:
+            c_start, c_end = times[cursor], times[cursor + n_calib - 1]
+            parts["calib"] = data.filter(
+                (pl.col(self.time_col) >= c_start) & (pl.col(self.time_col) <= c_end)
+            )
+            cursor += n_calib + self._boundary_gap
+        if n_valid > 0:
+            v_start, v_end = times[cursor], times[cursor + n_valid - 1]
+            parts["valid"] = data.filter(
+                (pl.col(self.time_col) >= v_start) & (pl.col(self.time_col) <= v_end)
+            )
+            cursor += n_valid + self._boundary_gap
+        t_start = times[cursor]
+        parts["test"] = data.filter(pl.col(self.time_col) >= t_start)
+        return parts
+
+    def split(self, frame: pl.DataFrame | None = None) -> dict[str, pl.DataFrame]:
+        """Return chronological train/calib/valid/test frames without overlap."""
+        data = _as_frame(frame).clone()
         if self.time_col not in data.columns:
             raise SplitError(f"time column {self.time_col!r} is absent")
-        data = data.sort_values(self.time_col, kind="stable").reset_index(drop=True)
-        n_rows = len(data)
-        n_test = max(1, int(round(n_rows * self.test_size)))
-        n_valid = int(round(n_rows * self.valid_size))
-        if n_test + n_valid >= n_rows:
-            n_test = max(1, n_rows - n_valid - 1)
-        test_start = n_rows - n_test
-        valid_start = max(0, test_start - n_valid)
-        parts = {
-            "train": data.iloc[:valid_start] if n_valid else data.iloc[:test_start],
-            "test": data.iloc[test_start:],
-        }
-        if n_valid:
-            parts["valid"] = data.iloc[valid_start:test_start]
+        data = data.sort(self.time_col, nulls_last=True, maintain_order=True)
+        if self.by_timestamp:
+            parts = self._split_by_timestamp(data)
+        else:
+            n_rows = data.height
+            n_test = max(1, int(round(n_rows * self.test_size)))
+            n_valid = int(round(n_rows * self.valid_size))
+            n_calib = int(round(n_rows * self.calib_size))
+            boundaries = 1 + int(n_valid > 0) + int(n_calib > 0)
+            n_train = (
+                n_rows - n_test - n_valid - n_calib - self._boundary_gap * boundaries
+            )
+            if n_train < 1:
+                raise SplitError("gap and holdout sizes leave no training rows")
+            cursor = 0
+            parts = {"train": data.slice(cursor, n_train)}
+            cursor += n_train + self._boundary_gap
+            if n_calib > 0:
+                parts["calib"] = data.slice(cursor, n_calib)
+                cursor += n_calib + self._boundary_gap
+            if n_valid > 0:
+                parts["valid"] = data.slice(cursor, n_valid)
+                cursor += n_valid + self._boundary_gap
+            parts["test"] = data.slice(cursor, n_test)
         parts = _check_roles(parts)
         _assert_disjoint(parts, self.key_col)
         return parts
+
+
+class PurgedTimeSeriesSplitter:
+    """Walk-forward CV that purges train rows whose label horizon overlaps valid.
+
+    Purpose: prevent leakage when the target is observed after its feature
+    timestamp (multi-step forecasting or delayed labels). Logic: build
+    chronological walk-forward folds, drop the last ``horizon + embargo``
+    units before each validation block, and when ``label_end_col`` is given
+    also drop any training row whose label interval ends inside or after the
+    validation window.
+
+    Args:
+        time_col: Timestamp column used for chronological folds.
+        n_splits: Number of validation folds.
+        label_end_col: Optional column holding the end of each row's label
+            window (for example ``date_valid + 24h``).
+        horizon: Number of steps/units to purge before validation when
+            ``label_end_col`` is absent.
+        embargo: Extra units dropped at the boundary.
+        train_window: Optional rolling training window in units.
+        key_col: Optional row key checked for duplicates across roles.
+        by_timestamp: Treat unique timestamps as units instead of rows.
+    """
+
+    method = "purged_time_series"
+
+    def __init__(
+        self,
+        time_col: str,
+        n_splits: int = 5,
+        *,
+        label_end_col: str | None = None,
+        horizon: int = 0,
+        embargo: int = 0,
+        train_window: int | None = None,
+        key_col: str | None = None,
+        by_timestamp: bool = True,
+    ) -> None:
+        if int(horizon) != horizon or horizon < 0:
+            raise SplitError(f"horizon must be >= 0, got {horizon!r}")
+        self.time_col = time_col
+        self.n_splits = n_splits
+        self.label_end_col = label_end_col
+        self.horizon = int(horizon)
+        self.embargo = embargo
+        self.train_window = train_window
+        self.key_col = key_col
+        self.by_timestamp = by_timestamp
+
+    def folds(self, frame: pl.DataFrame | None = None) -> list[dict[str, Any]]:
+        """Return chronological folds with leaking training rows removed."""
+        data = _as_frame(frame).clone()
+        if self.label_end_col and self.label_end_col not in data.columns:
+            raise SplitError(f"label_end column {self.label_end_col!r} is absent")
+        base_gap = self.embargo if self.label_end_col else self.horizon + self.embargo
+        base = WalkForwardSplitter(
+            self.time_col,
+            n_splits=self.n_splits,
+            gap=base_gap,
+            train_window=self.train_window,
+            key_col=self.key_col,
+            by_timestamp=self.by_timestamp,
+        ).folds(data)
+        output: list[dict[str, Any]] = []
+        for fold in base:
+            train = fold["train"]
+            valid = fold["valid"]
+            if self.label_end_col:
+                valid_start = valid[self.time_col].min()
+                train = train.filter(
+                    pl.col(self.label_end_col).is_not_null()
+                    & (pl.col(self.label_end_col) < valid_start)
+                )
+                if train.is_empty():
+                    raise SplitError(
+                        f"fold {fold['fold']} has no training rows after label purging"
+                    )
+                _assert_disjoint({"train": train, "test": valid}, self.key_col)
+            output.append({"fold": fold["fold"], "train": train, "valid": valid})
+        return output
+
+    def split(self, frame: pl.DataFrame | None = None) -> dict[str, pl.DataFrame]:
+        """Return fold 0 as a plain holdout for API compatibility."""
+        fold = self.folds(frame)[0]
+        return {"train": fold["train"], "valid": fold["valid"]}
+
+
+class WalkForwardSplitter:
+    """Expanding or rolling walk-forward folds for honest time-series validation.
+
+    Purpose: evaluate models across several chronological validation windows
+    instead of one seasonal holdout. Logic: split the ordered timeline into
+    ``n_splits + 1`` contiguous blocks; fold ``i`` validates on block ``i+1``
+    and trains on the preceding blocks, optionally keeping only the last
+    ``train_window`` units (rolling) and dropping ``gap + embargo`` units at
+    each train/valid boundary.
+
+    Args:
+        time_col: Column used for chronological ordering.
+        n_splits: Number of walk-forward validation folds (>= 1).
+        gap: Units dropped between train and validation (use horizon).
+        embargo: Extra units dropped at the boundary.
+        train_window: Optional maximum number of training units per fold; None
+            keeps all prior history (expanding window).
+        key_col: Optional row key checked for cross-role duplicates.
+        by_timestamp: Treat unique timestamps as units instead of rows.
+    """
+
+    method = "walk_forward"
+
+    def __init__(
+        self,
+        time_col: str,
+        n_splits: int = 5,
+        *,
+        gap: int = 0,
+        embargo: int = 0,
+        train_window: int | None = None,
+        key_col: str | None = None,
+        by_timestamp: bool = True,
+    ) -> None:
+        if int(n_splits) != n_splits or n_splits < 1:
+            raise SplitError(f"n_splits must be a positive integer, got {n_splits!r}")
+        if int(gap) != gap or gap < 0:
+            raise SplitError(f"gap must be a non-negative integer, got {gap!r}")
+        if int(embargo) != embargo or embargo < 0:
+            raise SplitError(f"embargo must be a non-negative integer, got {embargo!r}")
+        if train_window is not None and (
+            int(train_window) != train_window or train_window < 1
+        ):
+            raise SplitError("train_window must be a positive integer or None")
+        self.time_col = time_col
+        self.n_splits = int(n_splits)
+        self.gap = int(gap)
+        self.embargo = int(embargo)
+        self.train_window = int(train_window) if train_window is not None else None
+        self.key_col = key_col
+        self.by_timestamp = bool(by_timestamp)
+        self._boundary_gap = self.gap + self.embargo
+
+    def folds(self, frame: pl.DataFrame | None = None) -> list[dict[str, Any]]:
+        """Return one ``{"fold", "train", "valid"}`` frame pair per fold."""
+        data = _as_frame(frame).clone()
+        if self.time_col not in data.columns:
+            raise SplitError(f"time column {self.time_col!r} is absent")
+        if self.by_timestamp and data[self.time_col].null_count():
+            raise SplitError(f"time column {self.time_col!r} contains null values")
+        data = data.sort(self.time_col, nulls_last=True, maintain_order=True)
+        units = (
+            data[self.time_col].unique(maintain_order=True)
+            if self.by_timestamp
+            else pl.arange(0, data.height, eager=True)
+        )
+        n_units = units.len()
+        if n_units < self.n_splits + 2:
+            raise SplitError(
+                f"walk-forward needs at least {self.n_splits + 2} units, got {n_units}"
+            )
+        boundaries = np.linspace(0, n_units, self.n_splits + 2, dtype=int)
+        output: list[dict[str, Any]] = []
+        for fold in range(self.n_splits):
+            valid_start = int(boundaries[fold + 1])
+            valid_stop = int(boundaries[fold + 2])
+            train_stop = valid_start - self._boundary_gap
+            if train_stop <= 0:
+                raise SplitError(f"fold {fold} has no training units after gap/embargo")
+            train_start = (
+                max(0, train_stop - self.train_window)
+                if self.train_window is not None
+                else 0
+            )
+            if self.by_timestamp:
+                train_lo = units[train_start]
+                train_hi = units[train_stop - 1]
+                valid_lo = units[valid_start]
+                valid_hi = units[valid_stop - 1]
+                train = data.filter(
+                    (pl.col(self.time_col) >= train_lo)
+                    & (pl.col(self.time_col) <= train_hi)
+                )
+                valid = data.filter(
+                    (pl.col(self.time_col) >= valid_lo)
+                    & (pl.col(self.time_col) <= valid_hi)
+                )
+            else:
+                train = data.slice(train_start, train_stop - train_start)
+                valid = data.slice(valid_start, valid_stop - valid_start)
+            parts = _check_roles({"train": train, "test": valid})
+            _assert_disjoint(parts, self.key_col)
+            output.append(
+                {"fold": fold, "train": parts["train"], "valid": parts["test"]}
+            )
+        return output
+
+    def split(self, frame: pl.DataFrame | None = None) -> dict[str, pl.DataFrame]:
+        """Return fold 0 as a plain holdout for API compatibility."""
+        fold = self.folds(frame)[0]
+        return {"train": fold["train"], "valid": fold["valid"]}
 
 
 class KFoldSplitter:
@@ -306,18 +614,18 @@ class KFoldSplitter:
         self.group_col = group_col
         self.key_col = key_col
 
-    def folds(self, frame: pd.DataFrame | None = None) -> list[dict[str, pd.DataFrame]]:
+    def folds(self, frame: pl.DataFrame | None = None) -> list[dict[str, pl.DataFrame]]:
         """Return one ``{"train", "valid"}`` pair per fold."""
-        data = _as_frame(frame).reset_index(drop=True)
-        if data.empty:
+        data = _as_frame(frame)
+        if data.is_empty():
             raise SplitError("cannot fold an empty frame")
         indices = self._indices(data)
-        output: list[dict[str, pd.DataFrame]] = []
+        output: list[dict[str, pl.DataFrame]] = []
         for fold, (train_index, valid_index) in enumerate(indices):
             parts = _check_roles(
                 {
-                    "train": data.iloc[train_index],
-                    "test": data.iloc[valid_index],
+                    "train": _take_rows(data, train_index),
+                    "test": _take_rows(data, valid_index),
                 }
             )
             _assert_disjoint(parts, self.key_col)
@@ -327,7 +635,7 @@ class KFoldSplitter:
         return output
 
     def fold_summaries(
-        self, frame: pd.DataFrame | None = None, *, target_col: str | None = None
+        self, frame: pl.DataFrame | None = None, *, target_col: str | None = None
     ) -> list[dict[str, Any]]:
         """Return fold sizes and target shares using vectorized NumPy without copying DataFrames.
 
@@ -344,22 +652,30 @@ class KFoldSplitter:
         Returns:
             List of dicts ``{fold, n_train, n_valid[, target_share]}``.
         """
-        data = _as_frame(frame).reset_index(drop=True)
-        if data.empty:
+        data = _as_frame(frame)
+        if data.is_empty():
             raise SplitError("cannot fold an empty frame")
         indices = self._indices(data)
 
         key_codes: np.ndarray | None = None
+        key_uniques: np.ndarray | None = None
         if self.key_col:
             if self.key_col not in data.columns:
                 raise SplitError(
                     f"key column {self.key_col!r} is absent from the frame"
                 )
             raw_keys = data[self.key_col]
-            if raw_keys.dtype == object or pd.api.types.is_string_dtype(raw_keys):
-                key_codes, key_uniques = pd.factorize(
-                    raw_keys, sort=False, use_na_sentinel=False
-                )
+            if raw_keys.dtype in (pl.String, pl.Categorical, pl.Object):
+                lookup: dict[Any, int] = {}
+                unique_values: list[Any] = []
+                codes: list[int] = []
+                for value in raw_keys.to_list():
+                    if value not in lookup:
+                        lookup[value] = len(unique_values)
+                        unique_values.append(value)
+                    codes.append(lookup[value])
+                key_codes = np.asarray(codes, dtype=np.int64)
+                key_uniques = np.asarray(unique_values, dtype=object)
             else:
                 key_codes = raw_keys.to_numpy()
                 key_uniques = None
@@ -368,11 +684,15 @@ class KFoldSplitter:
 
         share_col = target_col or self.stratify
         target_codes: np.ndarray | None = None
-        target_uniques: pd.Index | np.ndarray | None = None
+        target_uniques: np.ndarray | None = None
         if share_col and share_col in data.columns:
-            target_codes, target_uniques = pd.factorize(
-                data[share_col].astype(str), sort=True
+            share_values = data[share_col].cast(pl.String).fill_null("nan").to_list()
+            labels = sorted(set(share_values))
+            label_codes = {label: position for position, label in enumerate(labels)}
+            target_codes = np.asarray(
+                [label_codes[value] for value in share_values], dtype=np.int64
             )
+            target_uniques = np.asarray(labels, dtype=object)
 
         rows: list[dict[str, Any]] = []
         for fold, (train_index, valid_index) in enumerate(indices):
@@ -416,12 +736,12 @@ class KFoldSplitter:
             rows.append(row)
         return rows
 
-    def split(self, frame: pd.DataFrame | None = None) -> dict[str, pd.DataFrame]:
+    def split(self, frame: pl.DataFrame | None = None) -> dict[str, pl.DataFrame]:
         """Fold 0 as a plain holdout, so a k-fold splitter drops into a holdout API."""
         fold = self.folds(frame)[0]
         return {"train": fold["train"], "valid": fold["valid"]}
 
-    def _indices(self, data: pd.DataFrame) -> list[tuple[np.ndarray, np.ndarray]]:
+    def _indices(self, data: pl.DataFrame) -> list[tuple[np.ndarray, np.ndarray]]:
         from sklearn.model_selection import (
             GroupKFold,
             KFold,
@@ -429,46 +749,49 @@ class KFoldSplitter:
             StratifiedKFold,
         )
 
-        stratify = None
+        stratify: np.ndarray | None = None
         if self.stratify:
             if self.stratify not in data.columns:
                 raise SplitError(f"stratify column {self.stratify!r} is absent")
-            stratify = data[self.stratify].astype(str).to_numpy()
+            labels = data[self.stratify].cast(pl.String).fill_null("nan")
             if (
-                pd.Series(stratify).value_counts().min() < self.n_splits
+                int(labels.value_counts()["count"].min()) < self.n_splits
                 and not self.group_col
             ):
                 # A class with fewer members than folds cannot be stratified;
                 # falling back is better than dropping rows from a fold.
                 stratify = None
+            else:
+                stratify = labels.to_numpy()
 
-        groups = None
+        groups: np.ndarray | None = None
         if self.group_col:
             if self.group_col not in data.columns:
                 raise SplitError(f"group column {self.group_col!r} is absent")
-            groups = data[self.group_col].astype(str).to_numpy()
+            groups = data[self.group_col].cast(pl.String).fill_null("nan").to_numpy()
 
+        sample_index = np.arange(data.height)
         if groups is not None and stratify is not None:
             splitter = StratifiedGroupKFold(
                 n_splits=self.n_splits, shuffle=self.shuffle, random_state=self.seed
             )
-            return list(splitter.split(data, stratify, groups))
+            return list(splitter.split(sample_index, stratify, groups))
         if groups is not None:
             splitter = GroupKFold(n_splits=self.n_splits)
-            return list(splitter.split(data, groups=groups))
+            return list(splitter.split(sample_index, groups=groups))
         if stratify is not None:
             splitter = StratifiedKFold(
                 n_splits=self.n_splits, shuffle=self.shuffle, random_state=self.seed
             )
-            return list(splitter.split(data, stratify))
+            return list(splitter.split(sample_index, stratify))
         splitter = KFold(
             n_splits=self.n_splits, shuffle=self.shuffle, random_state=self.seed
         )
-        return list(splitter.split(data))
+        return list(splitter.split(sample_index))
 
 
 def fold_frame(
-    frame: pd.DataFrame,
+    frame: pl.DataFrame,
     *,
     n_splits: int = 5,
     shuffle: bool = True,
@@ -476,7 +799,7 @@ def fold_frame(
     stratify: str | None = None,
     group_col: str | None = None,
     key_col: str | None = None,
-) -> list[dict[str, pd.DataFrame]]:
+) -> list[dict[str, pl.DataFrame]]:
     """Shortcut for :class:`KFoldSplitter`: one ``{"train", "valid"}`` per fold."""
     return KFoldSplitter(
         n_splits,
@@ -489,7 +812,7 @@ def fold_frame(
 
 
 def split_frame(
-    frame: pd.DataFrame,
+    frame: pl.DataFrame,
     method: str = "random",
     test_size: float = 0.2,
     valid_size: float = 0.0,
@@ -498,11 +821,17 @@ def split_frame(
     group_col: str | None = None,
     time_col: str | None = None,
     key_col: str | None = None,
-) -> dict[str, pd.DataFrame]:
+    calib_size: float = 0.0,
+    gap: int = 0,
+    embargo: int = 0,
+    by_timestamp: bool = True,
+) -> dict[str, pl.DataFrame]:
     """Split one frame with the named method.
 
     ``percentage`` is an accepted alias of ``random``: both draw a share of the
     rows, and a study should not have to know which name the library prefers.
+    Temporal splits accept ``calib_size``, ``gap``, ``embargo`` and
+    ``by_timestamp`` to keep time-series boundaries leak-free.
     """
     if str(method).lower() in {"random", "percentage"}:
         splitter = RandomSplitter(
@@ -517,7 +846,14 @@ def split_frame(
         if not time_col:
             raise SplitError("temporal split needs a time column")
         splitter = TemporalSplitter(
-            time_col, test_size=test_size, valid_size=valid_size, key_col=key_col
+            time_col,
+            test_size=test_size,
+            valid_size=valid_size,
+            calib_size=calib_size,
+            key_col=key_col,
+            gap=gap,
+            embargo=embargo,
+            by_timestamp=by_timestamp,
         )
     else:
         raise SplitError(
@@ -529,7 +865,7 @@ def split_frame(
 # ---------------------------------------------------------------------------
 # config resolution
 # ---------------------------------------------------------------------------
-def read_source(store: Store | None, source: str | Path) -> pd.DataFrame:
+def read_source(store: Store | None, source: str | Path) -> pl.DataFrame:
     """Read one dataset ref (``name@v2``) or one CSV/parquet path."""
     from ml_tool import datasets
 
@@ -581,7 +917,7 @@ def resolve_splits(
     config: Mapping[str, Any],
     *,
     validate_key: bool = True,
-) -> dict[str, pd.DataFrame]:
+) -> dict[str, pl.DataFrame]:
     """Return ``train``/``valid``/``test`` frames from a resolved config.
 
     Precedence:
@@ -609,7 +945,15 @@ def resolve_splits(
     seed = int(spec.get("seed", config.get("project", {}).get("seed", 42)))
     test_size = float(spec.get("test_size", 0.2))
     valid_size = float(spec.get("valid_size", 0.0))
-    method = str(spec.get("method", "random")).lower()
+    calib_size = float(spec.get("calib_size", 0.0))
+    gap = int(spec.get("gap", 0))
+    embargo = int(spec.get("embargo", 0))
+    raw_method = spec.get("method")
+    if raw_method is None:
+        # A declared time column is a strong hint that shuffling would leak.
+        method = "temporal" if time_col else "random"
+    else:
+        method = str(raw_method).lower()
 
     sources = _role_sources(data)
     if sources and len(sources) >= 2:
@@ -636,6 +980,9 @@ def resolve_splits(
         group_col=group_col,
         time_col=time_col,
         key_col=str(key_col) if (validate_key and key_col) else None,
+        calib_size=calib_size,
+        gap=gap,
+        embargo=embargo,
     )
     return parts
 
@@ -643,7 +990,131 @@ def resolve_splits(
 # ---------------------------------------------------------------------------
 # reporting
 # ---------------------------------------------------------------------------
-def describe_splits(parts: Mapping[str, pd.DataFrame]) -> list[dict[str, Any]]:
+def audit_temporal_split(
+    parts: Mapping[str, pl.DataFrame],
+    *,
+    time_col: str,
+    frame: pl.DataFrame | None = None,
+    min_gap: int = 0,
+    by_timestamp: bool = True,
+) -> dict[str, Any]:
+    """Audit chronological order and gap between split roles to catch leaks.
+
+    Purpose: prove that train/calib/valid/test are strictly ordered and that
+    the configured purge gap is respected when the full source frame is known.
+    Logic: validate time columns, compare min/max timestamps of adjacent
+    canonical roles, reject overlapping timestamps, and count missing source
+    units between boundaries.
+
+    Args:
+        parts: Mapping role -> split frame.
+        time_col: Timestamp column present in every split.
+        frame: Optional full source frame used to measure skipped units.
+        min_gap: Minimum number of unique timeline units required between
+            adjacent roles (for example ``horizon``).
+        by_timestamp: Measure gaps in unique timestamps rather than row count.
+
+    Returns:
+        Summary with per-role ranges, boundary gaps and ``ok: True``.
+
+    Raises:
+        SplitError: when a role is out of order, overlaps, has null times, or
+            has fewer than ``min_gap`` units between adjacent boundaries.
+    """
+    canonical = ("train", "calib", "valid", "test")
+    unknown = sorted(set(parts) - set(canonical))
+    if unknown:
+        raise SplitError(f"unknown split role(s): {unknown}")
+    present = [role for role in canonical if role in parts]
+    if len(present) < 2:
+        raise SplitError("audit needs at least two split roles")
+    if int(min_gap) != min_gap or min_gap < 0:
+        raise SplitError(f"min_gap must be >= 0, got {min_gap!r}")
+    ranges: list[dict[str, Any]] = []
+    for role in present:
+        data = _as_frame(parts[role])
+        if time_col not in data.columns:
+            raise SplitError(f"time column {time_col!r} is absent from {role}")
+        if data[time_col].null_count():
+            raise SplitError(f"time column {time_col!r} has nulls in {role}")
+        minimum = data[time_col].min()
+        maximum = data[time_col].max()
+        ranges.append(
+            {
+                "role": role,
+                "n_rows": int(data.height),
+                "min": str(minimum),
+                "max": str(maximum),
+                "_min": minimum,
+                "_max": maximum,
+            }
+        )
+    # Reject any timestamp shared by two roles (panel rows stay in one role).
+    seen: dict[Any, str] = {}
+    for role in present:
+        for value in parts[role][time_col].unique().to_list():
+            previous = seen.get(value)
+            if previous is not None:
+                raise SplitError(
+                    f"timestamp {value!r} leaks across {previous} and {role}"
+                )
+            seen[value] = role
+    source: pl.DataFrame | None = None
+    frame_units: list[Any] | None = None
+    if frame is not None:
+        source = _as_frame(frame)
+        if time_col not in source.columns:
+            raise SplitError(f"time column {time_col!r} is absent from source")
+        if by_timestamp:
+            frame_units = source[time_col].drop_nulls().unique().sort().to_list()
+    boundaries: list[dict[str, Any]] = []
+    for left, right in zip(ranges, ranges[1:], strict=False):
+        if not left["_max"] < right["_min"]:
+            raise SplitError(
+                f"{left['role']} and {right['role']} are not strictly chronological"
+            )
+        gap_units: int | None = None
+        if source is not None and by_timestamp and frame_units is not None:
+            import bisect
+
+            left_index = bisect.bisect_left(frame_units, left["_max"])
+            right_index = bisect.bisect_left(frame_units, right["_min"])
+            gap_units = max(0, right_index - left_index - 1)
+        elif source is not None:
+            gap_units = source.filter(
+                (pl.col(time_col) > left["_max"]) & (pl.col(time_col) < right["_min"])
+            ).height
+        if gap_units is not None and gap_units < int(min_gap):
+            raise SplitError(
+                f"only {gap_units} unit(s) between {left['role']} and "
+                f"{right['role']}, expected >= {min_gap}"
+            )
+        if gap_units is None and min_gap > 0:
+            raise SplitError(
+                "full source frame is required to verify min_gap in unique timestamps"
+            )
+        boundaries.append(
+            {
+                "left": left["role"],
+                "right": right["role"],
+                "left_max": left["max"],
+                "right_min": right["min"],
+                "gap_units": gap_units,
+            }
+        )
+    return {
+        "ok": True,
+        "time_col": time_col,
+        "min_gap": int(min_gap),
+        "roles": [
+            {key: value for key, value in row.items() if not key.startswith("_")}
+            for row in ranges
+        ],
+        "boundaries": boundaries,
+    }
+
+
+def describe_splits(parts: Mapping[str, pl.DataFrame]) -> list[dict[str, Any]]:
     """One row per role: size, share, first and last index."""
     from ml_tool.hashing import dataset_digest
 
@@ -656,14 +1127,14 @@ def describe_splits(parts: Mapping[str, pd.DataFrame]) -> list[dict[str, Any]]:
                 "n_rows": int(len(frame)),
                 "share": float(len(frame) / total) if total else 0.0,
                 "n_cols": int(frame.shape[1]),
-                "digest": dataset_digest(frame) if not frame.empty else "",
+                "digest": dataset_digest(frame) if not frame.is_empty() else "",
             }
         )
     return rows
 
 
 def write_splits(
-    parts: Mapping[str, pd.DataFrame],
+    parts: Mapping[str, pl.DataFrame],
     directory: str | Path,
     plan: SplitPlan | None = None,
 ) -> dict[str, Any]:
@@ -675,7 +1146,7 @@ def write_splits(
     files: list[str] = []
     for role, frame in parts.items():
         path = target / f"{role}.parquet"
-        frame.to_parquet(path, index=False)
+        frame.write_parquet(path)
         files.append(path.name)
     summary = describe_splits(parts)
     payload = {

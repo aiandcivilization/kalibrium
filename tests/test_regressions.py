@@ -9,14 +9,14 @@ downloaded: every input is built in memory or under tmp_path.
 from __future__ import annotations
 
 import numpy as np
-import pandas as pd
+import polars as pl
 import pytest
+from ml_tool import hub as hub_ops
 from ml_tool.bootstrap_stats import (
     bootstrap_ci,
     confusion_from_split,
     metrics_from_confusion,
 )
-from ml_tool import hub as hub_ops
 from ml_tool.cli import COMMAND_GROUPS, app
 from ml_tool.commands.shared import CliError, _hub_call
 from ml_tool.hub import (
@@ -62,7 +62,9 @@ def test_missing_hub_token_hint_is_binding_aware(
     assert "hub probe" not in error.message
 
 
-def test_has_hf_token_binding_parses_names_only(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_has_hf_token_binding_parses_names_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The binding check reads only names and fails closed on any error."""
 
     class Result:
@@ -73,14 +75,14 @@ def test_has_hf_token_binding_parses_names_only(monkeypatch: pytest.MonkeyPatch)
     header = "columns[4]: tool,variable,item,field\n"
     with_binding = (
         header
-        + 'rows[2]{tool,variable,item,field}:\n'
-        + '  other-cli,API_KEY,other/key,API_KEY\n'
-        + '  ml-cli,HF_TOKEN,services/huggingface/token,HF_TOKEN\n'
+        + "rows[2]{tool,variable,item,field}:\n"
+        + "  other-cli,API_KEY,other/key,API_KEY\n"
+        + "  ml-cli,HF_TOKEN,services/huggingface/token,HF_TOKEN\n"
     )
     without_binding = (
         header
-        + 'rows[1]{tool,variable,item,field}:\n'
-        + '  other-cli,API_KEY,other/key,API_KEY\n'
+        + "rows[1]{tool,variable,item,field}:\n"
+        + "  other-cli,API_KEY,other/key,API_KEY\n"
     )
     monkeypatch.setattr("subprocess.run", lambda *a, **k: Result(with_binding))
     assert has_hf_token_binding() is True
@@ -113,7 +115,9 @@ def test_suggest_registry_has_no_phantom_commands() -> None:
             node = app
             resolved = False
             for index, part in enumerate(parts):
-                groups = [group for group in node.registered_groups if group.name == part]
+                groups = [
+                    group for group in node.registered_groups if group.name == part
+                ]
                 if groups:
                     node = groups[0].typer_instance
                     continue
@@ -131,9 +135,7 @@ def test_metrics_from_confusion_matches_classification_metrics() -> None:
     labels = ["a", "b", "c"]
     matrix = np.array([[5.0, 2.0, 1.0], [1.0, 6.0, 0.0], [2.0, 1.0, 4.0]])
     truth = np.repeat(np.arange(3), matrix.sum(axis=1).astype(int))
-    pred = np.concatenate(
-        [np.repeat(np.arange(3), row.astype(int)) for row in matrix]
-    )
+    pred = np.concatenate([np.repeat(np.arange(3), row.astype(int)) for row in matrix])
     reference = classification_metrics(truth, pred, labels=labels)
     computed = metrics_from_confusion(matrix, labels)
     for key in (
@@ -165,9 +167,13 @@ def test_confusion_from_split_reads_the_real_writer_format(tmp_path) -> None:
     """confusion.csv is written with the true label as the index column."""
     split_dir = tmp_path / "test"
     split_dir.mkdir()
-    pd.DataFrame(
-        [[4, 1], [2, 5]], index=["a", "b"], columns=["a", "b"]
-    ).to_csv(split_dir / "confusion.csv")
+    pl.DataFrame(
+        {
+            "": ["a", "b"],
+            "a": [4, 2],
+            "b": [1, 5],
+        }
+    ).write_csv(split_dir / "confusion.csv")
     loaded = confusion_from_split(tmp_path, "test")  # type: ignore[arg-type]
     assert loaded is not None
     matrix, labels = loaded

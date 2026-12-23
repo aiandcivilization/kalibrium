@@ -721,8 +721,8 @@ def push_checkpoint(
     confirm_no_client_data: bool = False,
     alias_branch: str | None = None,
     include_resume_state: bool = False,
-    prune_superseded: bool = False,
-    squash_history: bool = False,
+    prune_superseded: bool = True,
+    squash_history: bool = True,
 ) -> dict[str, Any]:
     """Upload one checkpoint folder, its metadata and a generated model card.
 
@@ -840,9 +840,7 @@ def push_checkpoint(
         _set_branch(api, repo_id, alias_branch, commit_sha, "model")
         branch_updated = alias_branch
 
-    store.add_artifact(
-        _system_run(store), "hub_checkpoint", commit_url, commit_sha
-    )
+    store.add_artifact(_system_run(store), "hub_checkpoint", commit_url, commit_sha)
     return {
         "status": "ok",
         "repo": repo_id,

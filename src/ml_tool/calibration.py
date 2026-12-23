@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
-import pandas as pd
+import polars as pl
 from scipy.optimize import minimize_scalar
 from scipy.special import logsumexp
 from scipy.stats import norm
@@ -306,7 +306,7 @@ def reliability_curve(
     classes: ArrayLike,
     n_bins: int = 15,
     strategy: str = "uniform",
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """Top-label reliability curve.
 
     Columns: ``bin_lo, bin_hi, confidence, accuracy, count``. Empty bins are
@@ -319,7 +319,7 @@ def reliability_curve(
     y_idx, proba_array, _ = _validate_inputs(y_true, proba, classes)
     confidence, correct = _top_label(y_idx, proba_array)
     edges, count, accuracy, conf = _binary_curve(confidence, correct, n_bins, strategy)
-    return pd.DataFrame(
+    return pl.DataFrame(
         {
             "bin_lo": edges[:-1],
             "bin_hi": edges[1:],
@@ -773,6 +773,153 @@ class VennAbersCalibrator(BaseCalibrator):
         return np.column_stack(columns)
 
 
+class QuantileIsotonicCalibrator:
+    """Monotone quantile recalibration fitted with binned pinball-loss PAVA.
+
+    Purpose: correct systematic quantile bias/over-width on a held-out
+    calibration split while keeping the mapping monotone in the input quantile.
+    Logic: sort calibration predictions, aggregate them into equal-count bins,
+    compute the empirical target-level quantile per bin, merge adjacent
+    violating blocks with pool-adjacent-violators, then interpolate linearly
+    between block centres. This is a Level-1 recalibrator (like isotonic
+    probability calibration); it does not replace split-conformal finite-sample
+    coverage guarantees, which live in :mod:`ml_tool.conformal`.
+
+    Args:
+        level: Target quantile in (0, 1).
+        n_bins: Maximum number of equal-count calibration bins (>= 2).
+        clip_bounds: Optional ``(lower, upper)`` physical output bounds.
+    """
+
+    def __init__(
+        self,
+        level: float = 0.5,
+        *,
+        n_bins: int = 20,
+        clip_bounds: tuple[float | None, float | None] | None = None,
+    ) -> None:
+        if not 0.0 < float(level) < 1.0:
+            raise ValueError("level must be in (0, 1)")
+        if int(n_bins) != n_bins or n_bins < 2:
+            raise ValueError("n_bins must be an integer >= 2")
+        self.level = float(level)
+        self.n_bins = int(n_bins)
+        self.clip_bounds = clip_bounds
+        self.q_knots_: NDArray[np.float64] | None = None
+        self.y_knots_: NDArray[np.float64] | None = None
+        self.n_cal_: int = 0
+        self.fitted_: bool = False
+
+    def _fit_blocks(
+        self, q_pred: NDArray[np.float64], y_true: NDArray[np.float64]
+    ) -> tuple[list[float], list[NDArray[np.float64]]]:
+        """Create equal-count bins and merge non-monotone blocks via PAVA."""
+        order = np.argsort(q_pred, kind="stable")
+        q_sorted = q_pred[order]
+        y_sorted = y_true[order]
+        if q_sorted.size == 1 or float(q_sorted[0]) == float(q_sorted[-1]):
+            return [float(np.mean(q_sorted))], [y_sorted]
+        edges = np.quantile(q_sorted, np.linspace(0.0, 1.0, self.n_bins + 1))
+        edges = np.unique(edges)
+        block_q: list[float] = []
+        block_y: list[NDArray[np.float64]] = []
+        if edges.size <= 2:
+            starts = [0, q_sorted.size]
+        else:
+            cuts = np.searchsorted(q_sorted, edges[1:-1], side="right")
+            starts = [
+                0,
+                *[int(cut) for cut in cuts if 0 < cut < q_sorted.size],
+                q_sorted.size,
+            ]
+        for left, right in zip(starts, starts[1:], strict=False):
+            if right <= left:
+                continue
+            values = y_sorted[left:right]
+            block_q.append(float(np.mean(q_sorted[left:right])))
+            block_y.append(values)
+        if not block_y:
+            return [float(np.mean(q_sorted))], [y_sorted]
+        index = 0
+        while index < len(block_y) - 1:
+            left_value = float(np.quantile(block_y[index], self.level))
+            right_value = float(np.quantile(block_y[index + 1], self.level))
+            if left_value <= right_value:
+                index += 1
+                continue
+            weight_left = block_y[index].size
+            weight_right = block_y[index + 1].size
+            merged_q = (
+                block_q[index] * weight_left + block_q[index + 1] * weight_right
+            ) / (weight_left + weight_right)
+            block_q[index] = merged_q
+            block_y[index] = np.concatenate([block_y[index], block_y[index + 1]])
+            del block_q[index + 1]
+            del block_y[index + 1]
+            if index > 0:
+                index -= 1
+        return block_q, block_y
+
+    def fit(self, q_pred: ArrayLike, y_true: ArrayLike) -> Self:
+        """Fit the monotone quantile map on a held-out calibration split.
+
+        Args:
+            q_pred: Predicted quantile values at ``level``.
+            y_true: Observed targets aligned with ``q_pred``.
+
+        Returns:
+            ``self``.
+        """
+        predictions = np.asarray(q_pred, dtype=float).ravel()
+        observed = np.asarray(y_true, dtype=float).ravel()
+        if predictions.size != observed.size:
+            raise ValueError("q_pred and y_true must have the same length")
+        if predictions.size == 0:
+            raise ValueError("calibration split is empty")
+        if not (np.all(np.isfinite(predictions)) and np.all(np.isfinite(observed))):
+            raise ValueError("q_pred and y_true must be finite")
+        block_q, block_y = self._fit_blocks(predictions, observed)
+        self.q_knots_ = np.asarray(block_q, dtype=float)
+        self.y_knots_ = np.asarray(
+            [float(np.quantile(values, self.level)) for values in block_y],
+            dtype=float,
+        )
+        self.n_cal_ = int(observed.size)
+        self.fitted_ = True
+        return self
+
+    def predict(self, q_pred: ArrayLike) -> NDArray[np.float64]:
+        """Map new predicted quantiles to recalibrated quantiles."""
+        if not self.fitted_ or self.q_knots_ is None or self.y_knots_ is None:
+            raise RuntimeError("QuantileIsotonicCalibrator must be fitted first")
+        predictions = np.asarray(q_pred, dtype=float).ravel()
+        if predictions.size == 0:
+            return np.empty(0, dtype=float)
+        if not np.all(np.isfinite(predictions)):
+            raise ValueError("q_pred must be finite")
+        if self.q_knots_.size == 1:
+            calibrated = np.full(predictions.shape, float(self.y_knots_[0]))
+        else:
+            calibrated = np.interp(predictions, self.q_knots_, self.y_knots_)
+        if self.clip_bounds is not None:
+            lo, hi = self.clip_bounds
+            if lo is not None:
+                calibrated = np.maximum(calibrated, float(lo))
+            if hi is not None:
+                calibrated = np.minimum(calibrated, float(hi))
+        return np.asarray(calibrated, dtype=float)
+
+    def fit_predict(self, q_pred: ArrayLike, y_true: ArrayLike) -> NDArray[np.float64]:
+        """Fit then predict on the same calibration predictions."""
+        return self.fit(q_pred, y_true).predict(q_pred)
+
+    def __repr__(self) -> str:
+        state = "fitted" if self.fitted_ else "unfitted"
+        return (
+            f"{type(self).__name__}({state}, level={self.level}, n_cal={self.n_cal_})"
+        )
+
+
 CALIBRATORS: dict[str, type[BaseCalibrator]] = {
     "temperature": TemperatureScaler,
     "ordinal_temperature": OrdinalTemperatureScaler,
@@ -782,3 +929,8 @@ CALIBRATORS: dict[str, type[BaseCalibrator]] = {
     "venn_abers": VennAbersCalibrator,
 }
 """Name -> class registry used by the CLI and by config-driven training."""
+
+REGRESSION_CALIBRATORS: dict[str, type[QuantileIsotonicCalibrator]] = {
+    "isotonic_quantile": QuantileIsotonicCalibrator,
+}
+"""Name -> class registry for regression/quantile calibrators."""

@@ -71,7 +71,9 @@ class DatasetVersion(_Frozen):
     id: int
     dataset_name: str
     version: int
-    digest: str = Field(description="Order-insensitive content digest (schema + row hashes)")
+    digest: str = Field(
+        description="Order-insensitive content digest (schema + row hashes)"
+    )
     file_sha256: str
     n_rows: int
     n_cols: int
@@ -141,7 +143,8 @@ class Run(BaseModel):
     ended_at: datetime | None = None
     config: ConfigVersion | None = None
     parent_checkpoint_id: int | None = Field(
-        default=None, description="Checkpoint evaluated by this run (evaluate/benchmark runs)"
+        default=None,
+        description="Checkpoint evaluated by this run (evaluate/benchmark runs)",
     )
     datasets: dict[str, DatasetVersion] = Field(default_factory=dict)
     params: dict[str, str] = Field(default_factory=dict)
@@ -157,7 +160,11 @@ class Run(BaseModel):
     notes: str | None = None
 
     def metric(self, key: str, split: str = "", group: str = "") -> float | None:
-        values = [m for m in self.metrics if m.key == key and m.split == split and m.group == group]
+        values = [
+            m
+            for m in self.metrics
+            if m.key == key and m.split == split and m.group == group
+        ]
         return max(values, key=lambda m: m.step).value if values else None
 
 

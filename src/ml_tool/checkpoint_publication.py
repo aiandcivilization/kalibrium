@@ -72,7 +72,9 @@ def _select_checkpoint(source: Path) -> Path:
             f"cannot read Trainer metadata {state_path}: {exc}"
         ) from exc
     if not isinstance(state, dict):
-        raise CheckpointPublicationError(f"Trainer metadata {state_path} must be an object")
+        raise CheckpointPublicationError(
+            f"Trainer metadata {state_path} must be an object"
+        )
 
     named = state.get("best_model_checkpoint")
     step = state.get("best_global_step")
@@ -98,7 +100,9 @@ def _select_checkpoint(source: Path) -> Path:
             f"selected checkpoint {selected} is outside supplied folder {source}"
         ) from exc
     if selected == source.resolve():
-        raise CheckpointPublicationError("selected checkpoint resolves to the parent folder")
+        raise CheckpointPublicationError(
+            "selected checkpoint resolves to the parent folder"
+        )
     if not _is_complete_checkpoint(selected):
         raise CheckpointPublicationError(
             f"selected checkpoint is missing config.json or model weights: {selected}"
@@ -108,12 +112,18 @@ def _select_checkpoint(source: Path) -> Path:
 
 def _is_resume_state(path: Path) -> bool:
     """Return whether a filename holds optimizer/scheduler/RNG/scaler state."""
-    return any(fnmatch.fnmatchcase(path.name, pattern) for pattern in RESUME_STATE_IGNORES)
+    return any(
+        fnmatch.fnmatchcase(path.name, pattern) for pattern in RESUME_STATE_IGNORES
+    )
 
 
 def _digest(payload: bytes | Path) -> str:
     """Return the SHA-256 digest used by the checkpoint manifest."""
-    return hashlib.sha256(payload).hexdigest() if isinstance(payload, bytes) else file_sha256(payload)
+    return (
+        hashlib.sha256(payload).hexdigest()
+        if isinstance(payload, bytes)
+        else file_sha256(payload)
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,8 +143,8 @@ class CheckpointPublication:
     destination: str
     run_text: str
     include_resume_state: bool = False
-    prune_superseded: bool = False
-    squash_history: bool = False
+    prune_superseded: bool = True
+    squash_history: bool = True
 
     @classmethod
     def from_folder(
@@ -144,8 +154,8 @@ class CheckpointPublication:
         run_text: str,
         *,
         include_resume_state: bool = False,
-        prune_superseded: bool = False,
-        squash_history: bool = False,
+        prune_superseded: bool = True,
+        squash_history: bool = True,
     ) -> CheckpointPublication:
         """Validate and select the checkpoint before any Hub mutation.
 
@@ -191,7 +201,9 @@ class CheckpointPublication:
                 continue
             if not self.include_resume_state and _is_resume_state(path):
                 continue
-            uploads[relative] = self.run_text.encode("utf-8") if relative == "run.yaml" else path
+            uploads[relative] = (
+                self.run_text.encode("utf-8") if relative == "run.yaml" else path
+            )
         return uploads
 
     def manifest(self) -> str:
@@ -214,7 +226,9 @@ class CheckpointPublication:
         """
         files: list[dict[str, Any]] = []
         for relative, payload in sorted(self.payloads().items()):
-            size = len(payload) if isinstance(payload, bytes) else payload.stat().st_size
+            size = (
+                len(payload) if isinstance(payload, bytes) else payload.stat().st_size
+            )
             files.append({"path": f"{self.destination}/{relative}", "bytes": size})
         manifest_size = len(self.manifest().encode("utf-8"))
         files.append(
@@ -268,7 +282,9 @@ class CheckpointPublication:
             operations.append(
                 hub_module.CommitOperationAdd(
                     path_in_repo=f"{self.destination}/{relative}",
-                    path_or_fileobj=payload if isinstance(payload, bytes) else str(payload),
+                    path_or_fileobj=payload
+                    if isinstance(payload, bytes)
+                    else str(payload),
                 )
             )
         operations.append(
@@ -279,9 +295,7 @@ class CheckpointPublication:
         )
         for folder in self.superseded_folders(existing_entries, run_id):
             operations.append(
-                hub_module.CommitOperationDelete(
-                    path_in_repo=f"checkpoints/{folder}"
-                )
+                hub_module.CommitOperationDelete(path_in_repo=f"checkpoints/{folder}")
             )
         return operations
 

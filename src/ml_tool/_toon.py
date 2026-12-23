@@ -121,7 +121,9 @@ def parse_compact_rows(text: str) -> list[dict[str, Any]]:
         if len(values) < len(columns):
             values += [""] * (len(columns) - len(values))
         rows.append(
-            dict(zip(columns, (_compact_value(value) for value in values), strict=False))
+            dict(
+                zip(columns, (_compact_value(value) for value in values), strict=False)
+            )
         )
     return rows
 
@@ -183,7 +185,9 @@ def _install_local_typer_help(default_name: str, default_desc: str) -> None:
         return str(text or "").split("\n")[0].strip()
 
     def _format_help(self: Any, ctx: Any, formatter: Any) -> None:
-        info_name = str(getattr(ctx, "info_name", "") or getattr(self, "name", "") or "")
+        info_name = str(
+            getattr(ctx, "info_name", "") or getattr(self, "name", "") or ""
+        )
         is_sub = bool(info_name) and info_name != command_name
         doc: dict[str, Any] = {
             "name": command_name if not is_sub else f"{command_name} {info_name}",
@@ -207,7 +211,9 @@ def _install_local_typer_help(default_name: str, default_desc: str) -> None:
                         "type": (
                             "boolean"
                             if getattr(param, "is_flag", False)
-                            else str(getattr(getattr(param, "type", None), "name", "text"))
+                            else str(
+                                getattr(getattr(param, "type", None), "name", "text")
+                            )
                         ),
                         "required": bool(getattr(param, "required", False)),
                         "help": _first_line(getattr(param, "help", "")),

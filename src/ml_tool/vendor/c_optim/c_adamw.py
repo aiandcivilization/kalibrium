@@ -66,18 +66,24 @@ def _multi_tensor_c_adam(
 
     if isinstance(beta1, Tensor):
         if not capturable:
-            raise ValueError("beta1 as a Tensor is not supported for capturable=False and foreach=True")
+            raise ValueError(
+                "beta1 as a Tensor is not supported for capturable=False and foreach=True"
+            )
         if beta1.numel() != 1:
             raise ValueError("Tensor beta1 must be 1-element")
 
     if isinstance(beta2, Tensor):
         if not capturable:
-            raise ValueError("beta2 as a Tensor is not supported for capturable=False and foreach=True")
+            raise ValueError(
+                "beta2 as a Tensor is not supported for capturable=False and foreach=True"
+            )
         if beta2.numel() != 1:
             raise ValueError("Tensor beta2 must be 1-element")
 
     if not torch.compiler.is_compiling() and capturable:
-        capturable_supported_devices = _get_capturable_supported_devices(supports_xla=False)
+        capturable_supported_devices = _get_capturable_supported_devices(
+            supports_xla=False
+        )
         assert all(
             p.device.type == step.device.type
             and p.device.type in capturable_supported_devices
@@ -124,15 +130,25 @@ def _multi_tensor_c_adam(
         if has_complex:
             if amsgrad:
                 device_max_exp_avg_sqs = cast(list[Tensor], device_max_exp_avg_sqs_)
-                _view_as_real(device_params, device_grads, device_exp_avgs, device_exp_avg_sqs, device_max_exp_avg_sqs)
+                _view_as_real(
+                    device_params,
+                    device_grads,
+                    device_exp_avgs,
+                    device_exp_avg_sqs,
+                    device_max_exp_avg_sqs,
+                )
             else:
-                _view_as_real(device_params, device_grads, device_exp_avgs, device_exp_avg_sqs)
+                _view_as_real(
+                    device_params, device_grads, device_exp_avgs, device_exp_avg_sqs
+                )
 
         if maximize:
             device_grads = torch._foreach_neg(device_grads)
 
         if not torch.compiler.is_compiling() and device_state_steps[0].is_cpu:
-            torch._foreach_add_(device_state_steps, torch.tensor(1.0, device="cpu"), alpha=1.0)
+            torch._foreach_add_(
+                device_state_steps, torch.tensor(1.0, device="cpu"), alpha=1.0
+            )
         else:
             torch._foreach_add_(device_state_steps, 1)
 
@@ -143,9 +159,13 @@ def _multi_tensor_c_adam(
                 if maximize:
                     torch._foreach_add_(device_grads, device_params, alpha=weight_decay)
                 else:
-                    device_grads = torch._foreach_add(device_grads, device_params, alpha=weight_decay)
+                    device_grads = torch._foreach_add(
+                        device_grads, device_params, alpha=weight_decay
+                    )
 
-        torch._foreach_lerp_(device_exp_avgs, device_grads, cast(float, 1 - device_beta1))
+        torch._foreach_lerp_(
+            device_exp_avgs, device_grads, cast(float, 1 - device_beta1)
+        )
         torch._foreach_mul_(device_exp_avg_sqs, beta2)
 
         if isinstance(beta2, torch.Tensor):
@@ -155,7 +175,9 @@ def _multi_tensor_c_adam(
             scaled_device_grads = device_grads
             value = 1 - beta2
 
-        torch._foreach_addcmul_(device_exp_avg_sqs, scaled_device_grads, device_grads, value)
+        torch._foreach_addcmul_(
+            device_exp_avg_sqs, scaled_device_grads, device_grads, value
+        )
 
         del scaled_device_grads
 
@@ -187,7 +209,10 @@ def _multi_tensor_c_adam(
             if cautious:
                 # cautious masking
                 mask = torch._foreach_mul(device_exp_avgs, device_grads)
-                mask = [m.gt(0.0).to(e.dtype) for m, e in zip(mask, device_exp_avgs, strict=False)]
+                mask = [
+                    m.gt(0.0).to(e.dtype)
+                    for m, e in zip(mask, device_exp_avgs, strict=False)
+                ]
                 mean_mask = [m.mean().clamp(min=1e-3) for m in mask]
                 mask = [m / mm for m, mm in zip(mask, mean_mask, strict=False)]
                 masked_exp_avg = torch._foreach_mul(device_exp_avgs, mask)
@@ -218,7 +243,10 @@ def _multi_tensor_c_adam(
 
             if cautious:
                 mask = torch._foreach_mul(device_exp_avgs, device_grads)
-                mask = [m.gt(0.0).to(e.dtype) for m, e in zip(mask, device_exp_avgs, strict=False)]
+                mask = [
+                    m.gt(0.0).to(e.dtype)
+                    for m, e in zip(mask, device_exp_avgs, strict=False)
+                ]
                 mean_mask = [m.mean().clamp(min=1e-3) for m in mask]
                 mask = [m / mm for m, mm in zip(mask, mean_mask, strict=False)]
                 masked_exp_avg = torch._foreach_mul(device_exp_avgs, mask)
@@ -339,12 +367,22 @@ class AdamW(Optimizer):
         if lr < 0.0:
             raise ValueError(f"Invalid learning rate: {lr} - should be >= 0.0")
         if not 0.0 <= betas[0] < 1.0:
-            raise ValueError(f"Invalid beta parameter: {betas[0]} - should be in [0.0, 1.0)")
+            raise ValueError(
+                f"Invalid beta parameter: {betas[0]} - should be in [0.0, 1.0)"
+            )
         if not 0.0 <= betas[1] < 1.0:
-            raise ValueError(f"Invalid beta parameter: {betas[1]} - should be in [0.0, 1.0)")
+            raise ValueError(
+                f"Invalid beta parameter: {betas[1]} - should be in [0.0, 1.0)"
+            )
         if not 0.0 <= eps:
             raise ValueError(f"Invalid epsilon value: {eps} - should be >= 0.0")
-        defaults = {"lr": lr, "betas": betas, "eps": eps, "weight_decay": weight_decay, "correct_bias": correct_bias}
+        defaults = {
+            "lr": lr,
+            "betas": betas,
+            "eps": eps,
+            "weight_decay": weight_decay,
+            "correct_bias": correct_bias,
+        }
         super().__init__(params, defaults)
         self.init_lr = lr
         self._foreach = foreach
@@ -399,7 +437,9 @@ class AdamW(Optimizer):
 
     def _create_tasks(self, param_groups):
         for group in param_groups:
-            for params in create_param_batches(group["params"], batch_size=self._world_size):
+            for params in create_param_batches(
+                group["params"], batch_size=self._world_size
+            ):
                 params = [p for p in params if p.grad is not None]
                 if not params:
                     continue
@@ -489,12 +529,18 @@ class AdamW(Optimizer):
                 if group["correct_bias"]:
                     bias_correction1 = 1.0 - beta1 ** state["step"]
                     bias_correction2 = 1.0 - beta2 ** state["step"]
-                    step_size = step_size * math.sqrt(bias_correction2) / bias_correction1
+                    step_size = (
+                        step_size * math.sqrt(bias_correction2) / bias_correction1
+                    )
 
                 if type(grad) is torch.distributed.tensor.DTensor:
-                    mask = (exp_avg.full_tensor() * grad.full_tensor() > 0).to(grad.dtype)
+                    mask = (exp_avg.full_tensor() * grad.full_tensor() > 0).to(
+                        grad.dtype
+                    )
                     mask.div_(mask.mean().clamp_(min=1e-3))
-                    mask = distribute_tensor(mask, device_mesh=grad.device_mesh, placements=grad.placements)
+                    mask = distribute_tensor(
+                        mask, device_mesh=grad.device_mesh, placements=grad.placements
+                    )
                 else:
                     mask = (exp_avg * grad > 0).to(grad.dtype)
                     mask.div_(mask.mean().clamp_(min=1e-3))

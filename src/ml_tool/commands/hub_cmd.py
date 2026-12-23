@@ -112,14 +112,20 @@ def hub_push_ckpt(
         ),
     ),
     prune_superseded: bool = typer.Option(
-        False,
-        "--prune-superseded",
-        help="Delete older checkpoint folders from the same run in the Hub repo.",
+        True,
+        "--prune-superseded/--keep-superseded",
+        help=(
+            "Delete older checkpoint folders from the same run in the Hub repo "
+            "(default); --keep-superseded opts out."
+        ),
     ),
     squash_history: bool = typer.Option(
-        False,
-        "--squash-history",
-        help="Compact Hub history with super_squash_history after publishing.",
+        True,
+        "--squash-history/--keep-history",
+        help=(
+            "Compact Hub history with super_squash_history after publishing "
+            "(default); --keep-history opts out."
+        ),
     ),
 ) -> None:
     """Upload one checkpoint folder, its metadata, a manifest and the model card.

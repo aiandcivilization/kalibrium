@@ -35,11 +35,12 @@ from __future__ import annotations
 
 import math
 import pickle
+from collections import deque
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
-import pandas as pd
+import polars as pl
 
 from .calibration import _as_proba, _encode_labels
 
@@ -50,22 +51,57 @@ _SCORES = ("lac", "aps", "raps")
 _TOL = 1e-12
 
 
+def _save_conformal(obj: Any, path: str | Path) -> Path:
+    """Pickle a fitted conformal predictor or helper object to *path*."""
+    target = Path(path).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("wb") as handle:
+        pickle.dump(obj, handle)
+    return target
+
+
+def _load_conformal[T](cls: type[T], path: str | Path) -> T:
+    """Reload a pickled object and verify it instantiates *cls*."""
+    source = Path(path).expanduser()
+    with source.open("rb") as handle:
+        loaded = pickle.load(handle)
+    if not isinstance(loaded, cls):
+        raise TypeError(f"{source} does not hold a {cls.__name__}")
+    return loaded
+
+
 # --------------------------------------------------------------------------- #
 # helpers
 # --------------------------------------------------------------------------- #
 def conformal_quantile(scores: ArrayLike, alpha: float) -> float:
     """Finite-sample corrected quantile of the calibration scores.
 
-    ``alpha`` is the miscoverage level: ``confidence_level = 1 - alpha``.
+    Purpose: return the ((n + 1)(1 - alpha))-th order statistic so the
+    split-conformal coverage guarantee holds for finite calibration sets.
+    Logic: reject non-finite scores, return +inf when the required rank
+    exceeds the sample size, and otherwise select the exact order statistic.
+
+    Args:
+        scores: Calibration conformity scores.
+        alpha: Miscoverage level in (0, 1); confidence is 1 - alpha.
+
+    Returns:
+        Finite conformal threshold, or +inf when the calibration split is too
+        small for the requested confidence level.
     """
     if not 0.0 < alpha < 1.0:
         raise ValueError("alpha must be in (0, 1)")
-    values = np.sort(np.asarray(scores, dtype=float).ravel())
-    n_scores = values.size
-    if n_scores == 0:
+    raw = np.asarray(scores, dtype=float).ravel()
+    if raw.size == 0:
         raise ValueError("cannot compute a conformal quantile without scores")
-    level = math.ceil((n_scores + 1) * (1.0 - alpha)) / n_scores
-    return float(np.quantile(values, min(level, 1.0), method="higher"))
+    if not np.all(np.isfinite(raw)):
+        raise ValueError("calibration scores must be finite")
+    values = np.sort(raw)
+    n_scores = values.size
+    rank = math.ceil((n_scores + 1) * (1.0 - alpha))
+    if rank > n_scores:
+        return float("inf")
+    return float(values[max(rank - 1, 0)])
 
 
 def _check_level(confidence_level: float) -> float:
@@ -435,52 +471,197 @@ class SplitConformalRegressor:
 
 
 class ConformalizedQuantileRegressor:
-    """CQR: widen the predicted quantile interval by the calibration residual."""
+    """CQR with optional asymmetric, normalized, clipped and Mondrian modes.
 
-    def __init__(self, confidence_level: float = 0.9) -> None:
+    Purpose: calibrate quantile intervals on a disjoint calibration split while
+    supporting heteroscedastic widths (normalized), separate tail residuals
+    (asymmetric), per-group thresholds (Mondrian) and physical bounds.
+    Logic: compute conformity scores from held-out residuals; widen lower and
+    upper quantiles by the calibrated threshold(s) scaled by the local interval
+    width; optionally clip to valid physical bounds and enforce ordering.
+
+    Args:
+        confidence_level: Target marginal coverage in (0, 1).
+        asymmetric: Calibrate separate lower and upper tail thresholds.
+        normalized: Divide residuals by the interval width before calibration
+            (locally weighted CQR).
+        scale_eps: Minimum scale used by normalized CQR.
+        clip_bounds: Optional ``(lower, upper)`` physical clipping bounds;
+            either side may be None.
+    """
+
+    def __init__(
+        self,
+        confidence_level: float = 0.9,
+        *,
+        asymmetric: bool = False,
+        normalized: bool = False,
+        scale_eps: float = 1e-6,
+        clip_bounds: tuple[float | None, float | None] | None = None,
+    ) -> None:
         self.confidence_level = _check_level(confidence_level)
         self.alpha = 1.0 - self.confidence_level
-        self.qhat: float | None = None
+        self.asymmetric = bool(asymmetric)
+        self.normalized = bool(normalized)
+        self.scale_eps = float(scale_eps)
+        if not np.isfinite(self.scale_eps) or self.scale_eps <= 0.0:
+            raise ValueError("scale_eps must be finite and > 0")
+        self.clip_bounds = clip_bounds
+        self.qhat: (
+            float | tuple[float, float] | dict[Any, float | tuple[float, float]] | None
+        ) = None
+        self._global_qhat: float | tuple[float, float] | None = None
         self.n_cal_: int = 0
+
+    def _scales(
+        self, low: NDArray[np.float64], high: NDArray[np.float64]
+    ) -> NDArray[np.float64]:
+        """Return per-row conformity score scales (1 for unnormalized CQR)."""
+        if not self.normalized:
+            return np.ones_like(low)
+        return np.maximum(high - low, self.scale_eps)
+
+    def _fit_one(
+        self,
+        low: NDArray[np.float64],
+        high: NDArray[np.float64],
+        observed: NDArray[np.float64],
+    ) -> float | tuple[float, float]:
+        """Fit global or asymmetric thresholds on one score subset."""
+        scale = self._scales(low, high)
+        if self.asymmetric:
+            tail_alpha = self.alpha / 2.0
+            q_lo = conformal_quantile((low - observed) / scale, tail_alpha)
+            q_hi = conformal_quantile((observed - high) / scale, tail_alpha)
+            return (q_lo, q_hi)
+        scores = np.maximum(low - observed, observed - high) / scale
+        return conformal_quantile(scores, self.alpha)
 
     def conformalize(
         self,
         q_lo_cal: ArrayLike,
         q_hi_cal: ArrayLike,
         y_cal: ArrayLike,
+        groups: ArrayLike | None = None,
     ) -> Self:
-        """Calibrate ``qhat`` from ``max(q_lo - y, y - q_hi)``."""
+        """Calibrate threshold(s) on a held-out, non-overlapping calibration split.
+
+        Args:
+            q_lo_cal: Predicted lower quantiles on the calibration split.
+            q_hi_cal: Predicted upper quantiles on the calibration split.
+            y_cal: Observed targets on the calibration split.
+            groups: Optional group labels for Mondrian (group-conditional)
+                thresholds; unseen groups fall back to the global threshold.
+
+        Returns:
+            ``self``.
+        """
         low = np.asarray(q_lo_cal, dtype=float).ravel()
         high = np.asarray(q_hi_cal, dtype=float).ravel()
         observed = np.asarray(y_cal, dtype=float).ravel()
         if not low.size == high.size == observed.size:
             raise ValueError("q_lo_cal, q_hi_cal and y_cal must align")
-        scores = np.maximum(low - observed, observed - high)
-        self.qhat = conformal_quantile(scores, self.alpha)
+        if low.size == 0:
+            raise ValueError("calibration split is empty")
+        if not (
+            np.all(np.isfinite(low))
+            and np.all(np.isfinite(high))
+            and np.all(np.isfinite(observed))
+        ):
+            raise ValueError("calibration arrays must be finite")
+        self._global_qhat = self._fit_one(low, high, observed)
+        if groups is None:
+            self.qhat = self._global_qhat
+        else:
+            group_arr = np.asarray(groups).ravel()
+            if group_arr.size != observed.size:
+                raise ValueError("groups must align with y_cal")
+            per_group: dict[Any, float | tuple[float, float]] = {}
+            for key in np.unique(group_arr):
+                mask = group_arr == key
+                clean_key = key.item() if isinstance(key, np.generic) else key
+                per_group[clean_key] = self._fit_one(
+                    low[mask], high[mask], observed[mask]
+                )
+            self.qhat = per_group
         self.n_cal_ = int(observed.size)
         return self
 
     def predict_interval(
-        self, q_lo: ArrayLike, q_hi: ArrayLike
+        self,
+        q_lo: ArrayLike,
+        q_hi: ArrayLike,
+        groups: ArrayLike | None = None,
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        """Return the conformalized ``(lower, upper)`` interval."""
-        if self.qhat is None:
+        """Return the conformalized ``(lower, upper)`` interval.
+
+        Args:
+            q_lo: Predicted lower quantiles to adjust.
+            q_hi: Predicted upper quantiles to adjust.
+            groups: Optional group labels matching calibration groups.
+
+        Returns:
+            Arrays ``(lower, upper)`` clipped/ordered as configured.
+        """
+        if self._global_qhat is None:
             raise RuntimeError("ConformalizedQuantileRegressor must be conformalized")
         low = np.asarray(q_lo, dtype=float).ravel()
         high = np.asarray(q_hi, dtype=float).ravel()
         if low.size != high.size:
             raise ValueError("q_lo and q_hi have different lengths")
-        return low - self.qhat, high + self.qhat
+        scale = self._scales(low, high)
+        adj_lo = np.empty_like(low)
+        adj_hi = np.empty_like(high)
+        if isinstance(self.qhat, dict) and groups is not None:
+            group_arr = np.asarray(groups).ravel()
+            if group_arr.size != low.size:
+                raise ValueError("groups must align with q_lo")
+            for idx, raw_key in enumerate(group_arr):
+                key = raw_key.item() if isinstance(raw_key, np.generic) else raw_key
+                threshold = self.qhat.get(key, self._global_qhat)
+                if isinstance(threshold, tuple):
+                    adj_lo[idx], adj_hi[idx] = threshold
+                else:
+                    adj_lo[idx] = adj_hi[idx] = threshold
+        else:
+            threshold = self._global_qhat
+            if isinstance(threshold, tuple):
+                adj_lo.fill(threshold[0])
+                adj_hi.fill(threshold[1])
+            else:
+                adj_lo.fill(threshold)
+                adj_hi.fill(threshold)
+        out_lo = low - adj_lo * scale
+        out_hi = high + adj_hi * scale
+        if self.clip_bounds is not None:
+            lo_bound, hi_bound = self.clip_bounds
+            if lo_bound is not None:
+                out_lo = np.maximum(out_lo, float(lo_bound))
+                out_hi = np.maximum(out_hi, float(lo_bound))
+            if hi_bound is not None:
+                out_lo = np.minimum(out_lo, float(hi_bound))
+                out_hi = np.minimum(out_hi, float(hi_bound))
+        out_hi = np.maximum(out_hi, out_lo)
+        return out_lo, out_hi
 
-    def fit(self, q_lo_cal: ArrayLike, q_hi_cal: ArrayLike, y_cal: ArrayLike) -> Self:
+    def fit(
+        self,
+        q_lo_cal: ArrayLike,
+        q_hi_cal: ArrayLike,
+        y_cal: ArrayLike,
+        groups: ArrayLike | None = None,
+    ) -> Self:
         """Scikit-learn style alias for :meth:`conformalize`."""
-        return self.conformalize(q_lo_cal, q_hi_cal, y_cal)
+        return self.conformalize(q_lo_cal, q_hi_cal, y_cal, groups=groups)
 
     def predict(
-        self, q_lo: ArrayLike, q_hi: ArrayLike
+        self,
+        q_lo: ArrayLike,
+        q_hi: ArrayLike,
+        groups: ArrayLike | None = None,
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Scikit-learn style alias for :meth:`predict_interval`."""
-        return self.predict_interval(q_lo, q_hi)
+        return self.predict_interval(q_lo, q_hi, groups=groups)
 
     def save(self, path: str | Path) -> Path:
         """Pickle the fitted CQR predictor to *path*."""
@@ -492,21 +673,329 @@ class ConformalizedQuantileRegressor:
         return _load_conformal(cls, path)
 
 
-def _save_conformal(obj: Any, path: str | Path) -> Path:
-    target = Path(path).expanduser()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    with target.open("wb") as handle:
-        pickle.dump(obj, handle)
-    return target
+class ConformalPIDRegressor:
+    """Online PID / adaptive conformal interval-width controller.
+
+    Purpose: maintain marginal coverage on non-stationary time series with
+    delayed feedback by adjusting interval bounds from realised miscoverage.
+    Logic: for each realised target, compute ``e_t = miss_t - alpha`` and
+    update the additive interval offset with proportional, integral and
+    derivative terms; a FIFO queue postpones updates by ``delay`` steps.
+
+    Args:
+        confidence_level: Target coverage in (0, 1).
+        eta: Proportional gain on the current coverage error.
+        integral_gain: Gain on the cumulative coverage error.
+        derivative_gain: Gain on the error difference.
+        delay: Number of feedback observations to buffer before applying an
+            update (for example the day-ahead horizon in rows).
+        clip_bounds: Optional ``(min_offset, max_offset)`` bounds on the
+            interval expansion offset.
+        initial_offset: Starting additive offset (0 gives base intervals).
+    """
+
+    def __init__(
+        self,
+        confidence_level: float = 0.9,
+        *,
+        eta: float = 0.05,
+        integral_gain: float = 0.0,
+        derivative_gain: float = 0.0,
+        delay: int = 0,
+        clip_bounds: tuple[float | None, float | None] | None = None,
+        initial_offset: float = 0.0,
+    ) -> None:
+        self.confidence_level = _check_level(confidence_level)
+        self.alpha = 1.0 - self.confidence_level
+        self.eta = float(eta)
+        self.integral_gain = float(integral_gain)
+        self.derivative_gain = float(derivative_gain)
+        if self.eta < 0.0 or self.integral_gain < 0.0 or self.derivative_gain < 0.0:
+            raise ValueError("PID gains must be non-negative")
+        if int(delay) != delay or delay < 0:
+            raise ValueError("delay must be a non-negative integer")
+        self.delay = int(delay)
+        self.clip_bounds = clip_bounds
+        self.offset = float(initial_offset)
+        self.integral = 0.0
+        self.previous_error = 0.0
+        self.n_updates_: int = 0
+        self._pending: deque[tuple[float, float, float]] = deque()
+
+    def _apply_update(self, y_true: float, low: float, high: float) -> None:
+        """Apply one PID update from a realised target and base interval."""
+        miss = 1.0 if (y_true < low or y_true > high) else 0.0
+        error = miss - self.alpha
+        self.integral += error
+        derivative = error - self.previous_error
+        self.previous_error = error
+        self.offset += (
+            self.eta * error
+            + self.integral_gain * self.integral
+            + self.derivative_gain * derivative
+        )
+        if self.clip_bounds is not None:
+            lo_bound, hi_bound = self.clip_bounds
+            if lo_bound is not None:
+                self.offset = max(self.offset, float(lo_bound))
+            if hi_bound is not None:
+                self.offset = min(self.offset, float(hi_bound))
+        self.n_updates_ += 1
+
+    def observe(self, y_true: ArrayLike, q_lo: ArrayLike, q_hi: ArrayLike) -> Self:
+        """Feed realised targets and base intervals into the controller.
+
+        Args:
+            y_true: Observed targets (or a single scalar wrapped as 1-D).
+            q_lo: Base lower bounds matching ``y_true``.
+            q_hi: Base upper bounds matching ``y_true``.
+
+        Returns:
+            ``self``.
+        """
+        observed = np.asarray(y_true, dtype=float).ravel()
+        low = np.asarray(q_lo, dtype=float).ravel()
+        high = np.asarray(q_hi, dtype=float).ravel()
+        if not observed.size == low.size == high.size:
+            raise ValueError("y_true, q_lo and q_hi must align")
+        if not (
+            np.all(np.isfinite(observed))
+            and np.all(np.isfinite(low))
+            and np.all(np.isfinite(high))
+        ):
+            raise ValueError("feedback arrays must be finite")
+        for truth, lo, hi in zip(observed, low, high, strict=True):
+            if self.delay == 0:
+                self._apply_update(float(truth), float(lo), float(hi))
+            else:
+                self._pending.append((float(truth), float(lo), float(hi)))
+                while len(self._pending) > self.delay:
+                    old_truth, old_lo, old_hi = self._pending.popleft()
+                    self._apply_update(old_truth, old_lo, old_hi)
+        return self
+
+    def predict_interval(
+        self, q_lo: ArrayLike, q_hi: ArrayLike
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Return base intervals widened or tightened by the current offset."""
+        low = np.asarray(q_lo, dtype=float).ravel()
+        high = np.asarray(q_hi, dtype=float).ravel()
+        if low.size != high.size:
+            raise ValueError("q_lo and q_hi must have the same length")
+        out_lo = low - self.offset
+        out_hi = high + self.offset
+        out_hi = np.maximum(out_hi, out_lo)
+        return out_lo, out_hi
+
+    def save(self, path: str | Path) -> Path:
+        """Pickle the online PID state to *path*."""
+        return _save_conformal(self, path)
+
+    @classmethod
+    def load(cls, path: str | Path) -> ConformalPIDRegressor:
+        """Reload a pickled :class:`ConformalPIDRegressor`."""
+        return _load_conformal(cls, path)
 
 
-def _load_conformal[T](cls: type[T], path: str | Path) -> T:
-    source = Path(path).expanduser()
-    with source.open("rb") as handle:
-        loaded = pickle.load(handle)
-    if not isinstance(loaded, cls):
-        raise TypeError(f"{source} does not hold a {cls.__name__}")
-    return loaded
+def weighted_conformal_quantile(
+    scores: ArrayLike, alpha: float, weights: ArrayLike | None = None
+) -> float:
+    """Weighted conformal quantile for non-exchangeable calibration samples.
+
+    Purpose: give recent or distribution-shift-closer calibration samples more
+    weight (NexCP/weighted conformal style). Logic: with no weights, delegate
+    to :func:`conformal_quantile`; otherwise sort by score and return the first
+    score whose normalised cumulative weight reaches ``1 - alpha``.
+
+    Args:
+        scores: Calibration conformity scores.
+        alpha: Miscoverage level in (0, 1).
+        weights: Optional non-negative finite weights aligned with scores.
+
+    Returns:
+        Weighted conformal threshold (or +inf when unweighted finite-sample
+        rank exceeds the calibration size).
+    """
+    if not 0.0 < alpha < 1.0:
+        raise ValueError("alpha must be in (0, 1)")
+    if weights is None:
+        return conformal_quantile(scores, alpha)
+    raw = np.asarray(scores, dtype=float).ravel()
+    weight_array = np.asarray(weights, dtype=float).ravel()
+    if raw.size == 0 or raw.size != weight_array.size:
+        raise ValueError("scores and weights must be non-empty and aligned")
+    if not (np.all(np.isfinite(raw)) and np.all(np.isfinite(weight_array))):
+        raise ValueError("scores and weights must be finite")
+    if np.any(weight_array < 0.0) or float(np.sum(weight_array)) <= 0.0:
+        raise ValueError("weights must be non-negative with a positive sum")
+    order = np.argsort(raw, kind="stable")
+    sorted_scores = raw[order]
+    sorted_weights = weight_array[order]
+    cumulative = np.cumsum(sorted_weights) / float(np.sum(sorted_weights))
+    target = 1.0 - alpha
+    position = int(np.searchsorted(cumulative, target - 1e-12, side="left"))
+    return float(sorted_scores[min(position, sorted_scores.size - 1)])
+
+
+class WeightedConformalRegressor:
+    """Split conformal regressor with optional calibration sample weights."""
+
+    def __init__(self, confidence_level: float = 0.9) -> None:
+        self.confidence_level = _check_level(confidence_level)
+        self.alpha = 1.0 - self.confidence_level
+        self.qhat: float | None = None
+        self.n_cal_: int = 0
+
+    def conformalize(
+        self,
+        y_pred_cal: ArrayLike,
+        y_cal: ArrayLike,
+        weights: ArrayLike | None = None,
+    ) -> Self:
+        """Calibrate absolute residuals with optional per-row weights."""
+        predicted = np.asarray(y_pred_cal, dtype=float).ravel()
+        observed = np.asarray(y_cal, dtype=float).ravel()
+        if predicted.size != observed.size:
+            raise ValueError("y_pred_cal and y_cal have different lengths")
+        if not (np.all(np.isfinite(predicted)) and np.all(np.isfinite(observed))):
+            raise ValueError("calibration arrays must be finite")
+        self.qhat = weighted_conformal_quantile(
+            np.abs(observed - predicted), self.alpha, weights=weights
+        )
+        self.n_cal_ = int(observed.size)
+        return self
+
+    def predict_interval(
+        self, y_pred: ArrayLike
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Return symmetric ``(lower, upper)`` weighted-conformal intervals."""
+        if self.qhat is None:
+            raise RuntimeError("WeightedConformalRegressor must be conformalized")
+        predicted = np.asarray(y_pred, dtype=float).ravel()
+        return predicted - self.qhat, predicted + self.qhat
+
+    def fit(
+        self,
+        y_pred_cal: ArrayLike,
+        y_cal: ArrayLike,
+        weights: ArrayLike | None = None,
+    ) -> Self:
+        """Scikit-learn style alias for :meth:`conformalize`."""
+        return self.conformalize(y_pred_cal, y_cal, weights=weights)
+
+    def predict(
+        self, y_pred: ArrayLike
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Scikit-learn style alias for :meth:`predict_interval`."""
+        return self.predict_interval(y_pred)
+
+    def save(self, path: str | Path) -> Path:
+        """Pickle the calibrated weighted regressor to *path*."""
+        return _save_conformal(self, path)
+
+    @classmethod
+    def load(cls, path: str | Path) -> WeightedConformalRegressor:
+        """Reload a pickled :class:`WeightedConformalRegressor`."""
+        return _load_conformal(cls, path)
+
+
+class EnsembleConformalQuantileRegressor:
+    """EnCQR-style ensemble CQR aggregating member quantile forecasts.
+
+    Purpose: reduce variance from bootstrap/ensemble quantile models before
+    applying CQR calibration (Jensen et al., arXiv:2202.08756). Logic:
+    aggregate each row's member lower/upper quantiles with a configurable
+    quantile (default median), then delegate calibration and prediction to
+    :class:`ConformalizedQuantileRegressor`.
+
+    Args:
+        confidence_level: Target coverage in (0, 1).
+        member_quantile: Quantile used across ensemble members (0.5 median).
+        **cqr_options: Forwarded to ``ConformalizedQuantileRegressor``
+            (``asymmetric``, ``normalized``, ``clip_bounds``).
+    """
+
+    def __init__(
+        self,
+        confidence_level: float = 0.9,
+        *,
+        member_quantile: float = 0.5,
+        **cqr_options: Any,
+    ) -> None:
+        if not 0.0 <= float(member_quantile) <= 1.0:
+            raise ValueError("member_quantile must be in [0, 1]")
+        self.member_quantile = float(member_quantile)
+        self.cqr_ = ConformalizedQuantileRegressor(
+            confidence_level=confidence_level, **cqr_options
+        )
+        self.confidence_level = self.cqr_.confidence_level
+        self.qhat: (
+            float | tuple[float, float] | dict[Any, float | tuple[float, float]] | None
+        ) = None
+        self.n_cal_: int = 0
+
+    def _aggregate(self, values: ArrayLike, name: str) -> NDArray[np.float64]:
+        """Aggregate 1-D bounds or (n, members) ensemble bounds per row."""
+        array = np.asarray(values, dtype=float)
+        if array.ndim == 1:
+            return array
+        if array.ndim == 2:
+            return np.quantile(array, self.member_quantile, axis=1)
+        raise ValueError(f"{name} must be 1-D or 2-D, got shape {array.shape}")
+
+    def conformalize(
+        self,
+        q_lo_cal: ArrayLike,
+        q_hi_cal: ArrayLike,
+        y_cal: ArrayLike,
+        groups: ArrayLike | None = None,
+    ) -> Self:
+        """Aggregate ensemble bounds and calibrate CQR on a held-out split."""
+        low = self._aggregate(q_lo_cal, "q_lo_cal")
+        high = self._aggregate(q_hi_cal, "q_hi_cal")
+        self.cqr_.conformalize(low, high, y_cal, groups=groups)
+        self.qhat = self.cqr_.qhat
+        self.n_cal_ = self.cqr_.n_cal_
+        return self
+
+    def predict_interval(
+        self,
+        q_lo: ArrayLike,
+        q_hi: ArrayLike,
+        groups: ArrayLike | None = None,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Aggregate ensemble bounds and return the CQR interval."""
+        low = self._aggregate(q_lo, "q_lo")
+        high = self._aggregate(q_hi, "q_hi")
+        return self.cqr_.predict_interval(low, high, groups=groups)
+
+    def fit(
+        self,
+        q_lo_cal: ArrayLike,
+        q_hi_cal: ArrayLike,
+        y_cal: ArrayLike,
+        groups: ArrayLike | None = None,
+    ) -> Self:
+        """Scikit-learn style alias for :meth:`conformalize`."""
+        return self.conformalize(q_lo_cal, q_hi_cal, y_cal, groups=groups)
+
+    def predict(
+        self,
+        q_lo: ArrayLike,
+        q_hi: ArrayLike,
+        groups: ArrayLike | None = None,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        """Scikit-learn style alias for :meth:`predict_interval`."""
+        return self.predict_interval(q_lo, q_hi, groups=groups)
+
+    def save(self, path: str | Path) -> Path:
+        """Pickle the fitted ensemble CQR predictor to *path*."""
+        return _save_conformal(self, path)
+
+    @classmethod
+    def load(cls, path: str | Path) -> EnsembleConformalQuantileRegressor:
+        """Reload a pickled :class:`EnsembleConformalQuantileRegressor`."""
+        return _load_conformal(cls, path)
 
 
 # --------------------------------------------------------------------------- #
@@ -533,7 +1022,7 @@ def coverage_metrics(
 
 def per_class_coverage(
     sets: ArrayLike, y_true: ArrayLike, classes: ArrayLike
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """Class-conditional coverage, one row per class."""
     labels = np.asarray(classes)
     matrix = _as_boolean_sets(sets, int(labels.size))
@@ -554,12 +1043,12 @@ def per_class_coverage(
                 "mean_set_size": (float(sizes[mask].mean()) if count else float("nan")),
             }
         )
-    return pd.DataFrame(rows, columns=["label", "n", "coverage", "mean_set_size"])
+    return pl.DataFrame(rows, schema=["label", "n", "coverage", "mean_set_size"])
 
 
 def size_stratified_coverage(
     sets: ArrayLike, y_true: ArrayLike, classes: ArrayLike
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """Coverage per observed set size (MAPIE's size-stratified coverage)."""
     labels = np.asarray(classes)
     matrix = _as_boolean_sets(sets, int(labels.size))
@@ -578,7 +1067,7 @@ def size_stratified_coverage(
                 "coverage": float(hits[mask].mean()),
             }
         )
-    return pd.DataFrame(rows, columns=["set_size", "n", "coverage"])
+    return pl.DataFrame(rows, schema=["set_size", "n", "coverage"])
 
 
 def interval_metrics(y: ArrayLike, lo: ArrayLike, hi: ArrayLike) -> dict[str, float]:
@@ -605,7 +1094,7 @@ def coverage_curve(
     score: str = "lac",
     randomized: bool | None = None,
     seed: int = 0,
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """Empirical coverage and set size over a grid of confidence levels.
 
     Args:
@@ -638,6 +1127,12 @@ def coverage_curve(
                 "empty_rate": metrics["empty_rate"],
             }
         )
-    return pd.DataFrame(
-        rows, columns=["level", "coverage", "mean_set_size", "empty_rate"]
+    return pl.DataFrame(
+        rows,
+        schema={
+            "level": pl.Float64,
+            "coverage": pl.Float64,
+            "mean_set_size": pl.Float64,
+            "empty_rate": pl.Float64,
+        },
     )

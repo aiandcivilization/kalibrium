@@ -23,11 +23,12 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 import numpy as np
-import pandas as pd
+import polars as pl
 import yaml
 from ml_tool.metrics import (
     classification_metrics,
@@ -111,7 +112,7 @@ class StageOutput:
 
     mask_claimed: np.ndarray | Sequence[bool]
     prediction: np.ndarray | Sequence[Any] | Any
-    proba: pd.DataFrame | Mapping[str, Any] | None = None
+    proba: pl.DataFrame | Mapping[str, Any] | None = None
     info: dict[str, Any] | None = None
 
 
@@ -122,7 +123,7 @@ class Stage(Protocol):
     name: str
     kind: str
 
-    def decide(self, df: pd.DataFrame) -> StageOutput:
+    def decide(self, df: pl.DataFrame) -> StageOutput:
         """Claim a subset of ``df`` rows and predict a label for each."""
         ...
 
@@ -137,9 +138,9 @@ class FunctionStage:
 
     name: str
     kind: str
-    fn: Callable[[pd.DataFrame], Any]
+    fn: Callable[[pl.DataFrame], Any]
 
-    def decide(self, df: pd.DataFrame) -> StageOutput:
+    def decide(self, df: pl.DataFrame) -> StageOutput:
         result = self.fn(df)
         if isinstance(result, StageOutput):
             return result
@@ -174,11 +175,11 @@ class CascadePipeline:
         if duplicates:
             raise ValueError(f"duplicate stage names: {duplicates}")
 
-    def run(self, df: pd.DataFrame) -> pd.DataFrame:
+    def run(self, df: pl.DataFrame) -> pl.DataFrame:
         """Decide every row and return the pipeline output frame.
 
         Returns:
-            A frame aligned on ``df.index`` with ``pred``, ``stage``,
+            A frame in the same row order as ``df`` with ``pred``, ``stage``,
             ``stage_order`` (0 for unclaimed), ``stage_kind``, optional
             ``p_<class>`` columns and one column per stage info key.
         """
@@ -215,31 +216,27 @@ class CascadePipeline:
                 values_array[mask] = column[mask]
                 info_columns[name] = values_array
 
-        output = pd.DataFrame(
-            {
-                "pred": pred,
-                "stage": stage,
-                "stage_order": order,
-                "stage_kind": kind,
-            },
-            index=df.index,
-        )
-        for name, values_array in probabilities.items():
-            output[name] = values_array
+        columns: dict[str, Any] = {
+            "pred": _series_from_array("pred", pred),
+            "stage": _series_from_array("stage", stage),
+            "stage_order": _series_from_array("stage_order", order),
+            "stage_kind": _series_from_array("stage_kind", kind),
+            **probabilities,
+        }
         for name, values_array in info_columns.items():
-            output[name] = values_array
-        return output
+            columns[name] = _series_from_array(name, values_array)
+        return pl.DataFrame(columns)
 
 
 def from_predictions(
-    df: pd.DataFrame,
+    df: pl.DataFrame,
     pred_col: str,
     stage_col: str,
     proba_cols: Sequence[str] | Mapping[str, str] | None = None,
     *,
     stage_order: Sequence[str] | Mapping[str, int] | None = None,
     abstain_label: str = "ND",
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """Canonicalise an existing pipeline output table for benchmarking.
 
     Missing predictions become ``abstain_label``; missing stages become
@@ -265,19 +262,26 @@ def from_predictions(
         if column not in df.columns:
             raise KeyError(f"missing column {column!r} in frame {list(df.columns)}")
 
-    frame = df.copy()
+    frame = df.clone()
     stage_names = [
-        UNCLAIMED_STAGE if pd.isna(value) else str(value) for value in df[stage_col]
+        UNCLAIMED_STAGE if _is_missing(value) else str(value)
+        for value in df[stage_col].to_list()
     ]
-    frame["stage"] = stage_names
-    frame["pred"] = _canonical_series(df[pred_col], fill=abstain_label)
+    frame = frame.with_columns(pl.Series("stage", stage_names))
+    frame = frame.with_columns(
+        pl.Series("pred", _canonical_series(df[pred_col], fill=abstain_label))
+    )
     ranking = _stage_ranking(stage_names, stage_order)
-    frame["stage_order"] = [ranking[name] for name in stage_names]
+    frame = frame.with_columns(
+        pl.Series("stage_order", [ranking[name] for name in stage_names])
+    )
 
     for class_label, column in _proba_column_map(proba_cols).items():
         if column not in df.columns:
             raise KeyError(f"missing probability column {column!r}")
-        frame[f"p_{class_label}"] = df[column].astype(float).to_numpy()
+        frame = frame.with_columns(
+            df[column].cast(pl.Float64).alias(f"p_{class_label}")
+        )
     return frame
 
 
@@ -341,17 +345,19 @@ class PipelineReport(BaseModel):
     alpha: float = 0.05
     global_: GlobalStats = Field(alias="global")
     stages: list[StageStats] = Field(default_factory=list)
-    counterfactual: pd.DataFrame = Field(default_factory=pd.DataFrame, exclude=True)
-    group_stage: pd.DataFrame = Field(default_factory=pd.DataFrame, exclude=True)
-    by_confidence: pd.DataFrame = Field(default_factory=pd.DataFrame, exclude=True)
-    errors: pd.DataFrame = Field(default_factory=pd.DataFrame, exclude=True)
+    counterfactual: pl.DataFrame = Field(default_factory=pl.DataFrame, exclude=True)
+    group_stage: pl.DataFrame = Field(default_factory=pl.DataFrame, exclude=True)
+    by_confidence: pl.DataFrame = Field(default_factory=pl.DataFrame, exclude=True)
+    errors: pl.DataFrame = Field(default_factory=pl.DataFrame, exclude=True)
 
     def stage(self, name: str) -> StageStats:
         """Return the stats of one stage, raising when it is absent."""
         for entry in self.stages:
             if entry.stage == name:
                 return entry
-        raise KeyError(f"unknown stage {name!r}; known: {[s.stage for s in self.stages]}")
+        raise KeyError(
+            f"unknown stage {name!r}; known: {[s.stage for s in self.stages]}"
+        )
 
     def to_metric_values(self, split: str = "", step: int = 0) -> list[MetricValue]:
         """Flatten the report into store-ready :class:`MetricValue` rows.
@@ -393,36 +399,38 @@ class PipelineReport(BaseModel):
                 "delta_oracle": entry.delta_oracle,
                 "delta_removal": entry.delta_removal,
             }
-            prefixed = {f"stage={entry.stage}/{key}": value for key, value in block.items()}
+            prefixed = {
+                f"stage={entry.stage}/{key}": value for key, value in block.items()
+            }
             values += metrics_to_values(prefixed, split=split, step=step)
 
-        for row in self.group_stage.itertuples(index=False):
-            group = f"{row.group_col}={row.group}"
-            prefix = "" if row.stage == "all" else f"stage={row.stage}/"
+        for row in self.group_stage.iter_rows(named=True):
+            group = f"{row['group_col']}={row['group']}"
+            prefix = "" if row["stage"] == "all" else f"stage={row['stage']}/"
             values += metrics_to_values(
                 {
-                    f"{prefix}accuracy": row.accuracy,
-                    f"{prefix}accuracy_lo": row.accuracy_lo,
-                    f"{prefix}accuracy_hi": row.accuracy_hi,
-                    f"{prefix}n": row.n,
-                    f"{prefix}share": row.share,
+                    f"{prefix}accuracy": row["accuracy"],
+                    f"{prefix}accuracy_lo": row["accuracy_lo"],
+                    f"{prefix}accuracy_hi": row["accuracy_hi"],
+                    f"{prefix}n": row["n"],
+                    f"{prefix}share": row["share"],
                 },
                 split=split,
                 step=step,
                 group=group,
             )
 
-        for row in self.by_confidence.itertuples(index=False):
-            prefix = f"confidence={row.confidence}/"
+        for row in self.by_confidence.iter_rows(named=True):
+            prefix = f"confidence={row['confidence']}/"
             values += metrics_to_values(
                 {
-                    f"{prefix}n": row.n,
-                    f"{prefix}share": row.share,
-                    f"{prefix}accuracy": row.accuracy,
-                    f"{prefix}accuracy_lo": row.accuracy_lo,
-                    f"{prefix}accuracy_hi": row.accuracy_hi,
-                    f"{prefix}coverage": row.coverage,
-                    f"{prefix}abstention_rate": row.abstention_rate,
+                    f"{prefix}n": row["n"],
+                    f"{prefix}share": row["share"],
+                    f"{prefix}accuracy": row["accuracy"],
+                    f"{prefix}accuracy_lo": row["accuracy_lo"],
+                    f"{prefix}accuracy_hi": row["accuracy_hi"],
+                    f"{prefix}coverage": row["coverage"],
+                    f"{prefix}abstention_rate": row["abstention_rate"],
                 },
                 split=split,
                 step=step,
@@ -436,18 +444,23 @@ class PipelineReport(BaseModel):
         written: list[Path] = []
 
         stage_rows = [
-            entry.model_dump(mode="json", exclude={"confusion"}) for entry in self.stages
+            entry.model_dump(mode="json", exclude={"confusion"})
+            for entry in self.stages
         ]
-        written.append(_write_csv(pd.DataFrame(stage_rows), target / "stages.csv"))
+        written.append(_write_csv(pl.DataFrame(stage_rows), target / "stages.csv"))
+        # The nested metrics mapping is flattened to its Python text form so the
+        # CSV keeps the single-cell representation that pandas wrote.
+        global_row = {
+            key: str(value) if isinstance(value, (Mapping, list, tuple)) else value
+            for key, value in self.global_.model_dump(mode="json").items()
+        }
         written.append(
             _write_csv(
-                pd.DataFrame([self.global_.model_dump(mode="json")]),
+                pl.DataFrame([global_row]),
                 target / "global.csv",
             )
         )
-        written.append(
-            _write_csv(self.counterfactual, target / "counterfactual.csv")
-        )
+        written.append(_write_csv(self.counterfactual, target / "counterfactual.csv"))
         written.append(_write_csv(self.group_stage, target / "group_stage.csv"))
         written.append(_write_csv(self.by_confidence, target / "by_confidence.csv"))
         written.append(_write_csv(self.errors, target / "errors.csv"))
@@ -455,13 +468,14 @@ class PipelineReport(BaseModel):
         used: set[str] = set()
         for entry in self.stages:
             slug = _unique_slug(entry.stage, used)
-            frame = pd.DataFrame(
-                entry.confusion, index=self.classes, columns=self.classes
-            )
-            frame.index.name = "true\\pred"
-            written.append(
-                _write_csv(frame, target / f"confusion_{slug}.csv", index=True)
-            )
+            # Polars has no row index: carry the former index as the first column.
+            confusion_columns: dict[str, Any] = {"true\\pred": list(self.classes)}
+            for column_index, class_label in enumerate(self.classes):
+                confusion_columns[str(class_label)] = [
+                    int(row[column_index]) for row in entry.confusion
+                ]
+            frame = pl.DataFrame(confusion_columns)
+            written.append(_write_csv(frame, target / f"confusion_{slug}.csv"))
 
         payload = {
             "n_rows": self.n_rows,
@@ -528,16 +542,24 @@ class PipelineBenchmark:
         if self.abstain_label not in labels:
             labels.append(self.abstain_label)
         if len(set(labels)) != len(labels):
-            raise ValueError(f"classes contain duplicates after canonicalisation: {labels}")
+            raise ValueError(
+                f"classes contain duplicates after canonicalisation: {labels}"
+            )
         self.classes = labels
         self.group_cols = tuple(str(column) for column in self.group_cols)
         if not 0.0 < self.alpha < 1.0:
             raise ValueError(f"alpha must be in (0, 1), got {self.alpha!r}")
 
     # -- public ------------------------------------------------------------
-    def evaluate(self, results_df: pd.DataFrame, y_true_col: str) -> PipelineReport:
+    def evaluate(self, results_df: pl.DataFrame, y_true_col: str) -> PipelineReport:
         """Score the cascade in ``results_df`` against ``y_true_col``."""
-        duplicated = results_df.columns[results_df.columns.duplicated()].tolist()
+        duplicated = sorted(
+            {
+                column
+                for column in results_df.columns
+                if results_df.columns.count(column) > 1
+            }
+        )
         if duplicated:
             raise ValueError(
                 "results_df has duplicated column names "
@@ -557,7 +579,9 @@ class PipelineBenchmark:
         truth = _canonical_series(results_df[y_true_col], fill=None)
         if any(value is None for value in truth):
             count = sum(value is None for value in truth)
-            raise ValueError(f"{y_true_col} contains {count} missing ground-truth label(s)")
+            raise ValueError(
+                f"{y_true_col} contains {count} missing ground-truth label(s)"
+            )
         pred = _canonical_series(results_df["pred"], fill=self.abstain_label)
         stage = np.asarray(
             _canonical_series(results_df["stage"], fill=UNCLAIMED_STAGE), dtype=object
@@ -611,14 +635,16 @@ class PipelineBenchmark:
             n_rows=n_rows,
         )
         removal = {
-            row.stage: row.removal_accuracy
-            for row in counterfactual.itertuples(index=False)
+            row["stage"]: row["removal_accuracy"]
+            for row in counterfactual.iter_rows(named=True)
         }
         for entry in stage_entries:
             removed = removal.get(entry.stage)
             entry.removal_accuracy = removed
             entry.delta_removal = (
-                None if removed is None or not np.isfinite(removed) else removed - baseline
+                None
+                if removed is None or not np.isfinite(removed)
+                else removed - baseline
             )
 
         group_stage = self._group_stage_frame(
@@ -709,7 +735,9 @@ class PipelineBenchmark:
         errors = int(np.sum(truth != pred))
         correct = n_stage - errors
         accuracy = correct / n_stage if n_stage else 0.0
-        low, high = wilson_interval(correct, n_stage, self.alpha) if n_stage else (0.0, 1.0)
+        low, high = (
+            wilson_interval(correct, n_stage, self.alpha) if n_stage else (0.0, 1.0)
+        )
         block = classification_metrics(truth, pred, labels=labels) if n_stage else {}
         oracle_accuracy = baseline + errors / n_rows if n_rows else baseline
         return StageStats(
@@ -738,19 +766,21 @@ class PipelineBenchmark:
     def _counterfactual(
         self,
         *,
-        results_df: pd.DataFrame,
+        results_df: pl.DataFrame,
         truth: np.ndarray,
         pred: np.ndarray,
         masks: Mapping[str, np.ndarray],
         baseline: float,
         n_rows: int,
-    ) -> pd.DataFrame:
+    ) -> pl.DataFrame:
         rows: list[dict[str, Any]] = []
         for name, mask in masks.items():
             oracle_pred = pred.copy()
             oracle_pred[mask] = truth[mask]
             oracle_accuracy = float(np.mean(oracle_pred == truth))
-            removal_accuracy = self._removal_accuracy(results_df, name, mask, truth, pred)
+            removal_accuracy = self._removal_accuracy(
+                results_df, name, mask, truth, pred
+            )
             current = float(np.mean(pred[mask] == truth[mask])) if mask.any() else 0.0
             rows.append(
                 {
@@ -763,17 +793,17 @@ class PipelineBenchmark:
                     "removal_accuracy": removal_accuracy,
                     "delta_oracle": oracle_accuracy - baseline,
                     "delta_removal": (
-                        None if removal_accuracy is None else removal_accuracy - baseline
+                        None
+                        if removal_accuracy is None
+                        else removal_accuracy - baseline
                     ),
                 }
             )
-        if not rows:
-            return pd.DataFrame(columns=_COUNTERFACTUAL_COLUMNS)
-        return pd.DataFrame(rows, columns=_COUNTERFACTUAL_COLUMNS)
+        return _rows_frame(rows, _COUNTERFACTUAL_COLUMNS)
 
     def _removal_accuracy(
         self,
-        results_df: pd.DataFrame,
+        results_df: pl.DataFrame,
         stage: str,
         mask: np.ndarray,
         truth: np.ndarray,
@@ -803,14 +833,14 @@ class PipelineBenchmark:
         pred: np.ndarray,
         order: np.ndarray,
         group_arrays: Mapping[str, np.ndarray],
-    ) -> pd.DataFrame:
+    ) -> pl.DataFrame:
         if not self.group_cols:
-            return pd.DataFrame(columns=_GROUP_STAGE_COLUMNS)
+            return _rows_frame([], _GROUP_STAGE_COLUMNS)
         present = _ordered_stages(stage, order)
         rows: list[dict[str, Any]] = []
         for group_col in self.group_cols:
             values = group_arrays[group_col]
-            for group in sorted(pd.unique(values), key=str):
+            for group in sorted(set(np.asarray(values).tolist()), key=str):
                 in_group = values == group
                 n_group = int(in_group.sum())
                 if n_group == 0:
@@ -850,7 +880,7 @@ class PipelineBenchmark:
                             "accuracy_hi": stage_high,
                         }
                     )
-        return pd.DataFrame(rows, columns=_GROUP_STAGE_COLUMNS)
+        return _rows_frame(rows, _GROUP_STAGE_COLUMNS)
 
     def _confidence_frame(
         self,
@@ -859,9 +889,9 @@ class PipelineBenchmark:
         pred: np.ndarray,
         order: np.ndarray,
         levels: np.ndarray | None,
-    ) -> pd.DataFrame:
+    ) -> pl.DataFrame:
         if self.confidence_col is None or levels is None:
-            return pd.DataFrame(columns=_CONFIDENCE_COLUMNS)
+            return _rows_frame([], _CONFIDENCE_COLUMNS)
         present_stages = _ordered_stages(stage, order)
         rows: list[dict[str, Any]] = []
         n_rows = len(levels)
@@ -891,27 +921,27 @@ class PipelineBenchmark:
                     "top_stage_share": counts[top_stage] / n_level,
                 }
             )
-        return pd.DataFrame(rows, columns=_CONFIDENCE_COLUMNS)
+        return _rows_frame(rows, _CONFIDENCE_COLUMNS)
 
     def _error_frame(
         self,
-        results_df: pd.DataFrame,
+        results_df: pl.DataFrame,
         y_true_col: str,
         truth: list[str | None],
         pred: list[str | None],
         stage: np.ndarray,
         order: np.ndarray,
         stage_kind: np.ndarray,
-    ) -> pd.DataFrame:
+    ) -> pl.DataFrame:
         truth_array = np.asarray(truth, dtype=object)
         pred_array = np.asarray(pred, dtype=object)
         wrong = truth_array != pred_array
         if not wrong.any():
-            return pd.DataFrame(columns=_ERROR_COLUMNS)
+            return _rows_frame([], _ERROR_COLUMNS)
 
         excluded = set(_RESERVED_COLUMNS) | {y_true_col, self.confidence_col}
         excluded.update(self.group_cols)
-        for stage_name in pd.unique(stage):
+        for stage_name in np.unique(stage):
             column = self._fallback_column(str(stage_name))
             if column is not None:
                 excluded.add(column)
@@ -925,28 +955,28 @@ class PipelineBenchmark:
                 column for column in self.info_cols if column in results_df.columns
             ]
 
-        frame = pd.DataFrame(
-            {
-                "row_id": results_df.index.to_numpy()[wrong],
-                "stage": stage[wrong],
-                "stage_order": order[wrong],
-                "y_true": truth_array[wrong],
-                "pred": pred_array[wrong],
-                "error_type": _error_types(
-                    truth_array[wrong], pred_array[wrong], self.abstain_label
-                ),
-                "stage_kind": stage_kind[wrong],
-            }
-        )
+        # Polars has no row index: row_id is the zero-based row position.
+        indices = np.flatnonzero(wrong)
+        frame_columns: dict[str, Any] = {
+            "row_id": indices.astype(np.int64),
+            "stage": stage[indices].tolist(),
+            "stage_order": order[indices],
+            "y_true": truth_array[indices].tolist(),
+            "pred": pred_array[indices].tolist(),
+        }
         if self.confidence_col is not None:
-            frame.insert(
-                5, "confidence", results_df[self.confidence_col].to_numpy()[wrong]
+            frame_columns["confidence"] = results_df[self.confidence_col].gather(
+                indices
             )
+        frame_columns["error_type"] = _error_types(
+            truth_array[indices], pred_array[indices], self.abstain_label
+        ).tolist()
+        frame_columns["stage_kind"] = stage_kind[indices].tolist()
         for column in self.group_cols:
-            frame[column] = results_df[column].to_numpy()[wrong]
+            frame_columns[column] = results_df[column].gather(indices)
         for column in candidates:
-            frame[column] = results_df[column].to_numpy()[wrong]
-        return frame.reset_index(drop=True)
+            frame_columns[column] = results_df[column].gather(indices)
+        return pl.DataFrame(frame_columns)
 
 
 # ---------------------------------------------------------------------------
@@ -963,23 +993,44 @@ def _canonical(value: Any) -> str:
     return str(value).strip()
 
 
-def _canonical_series(series: pd.Series, fill: str | None) -> list[str | None]:
+def _is_missing(value: Any) -> bool:
+    """Return true for null/NaN/NaT scalars without requiring pandas."""
+    if value is None:
+        return True
+    if isinstance(value, (str, bytes)):
+        return False
+    try:
+        result = np.isnat(value)
+        if isinstance(result, (bool, np.bool_)):
+            return bool(result)
+    except (TypeError, ValueError):
+        pass
+    try:
+        result = np.isnan(value)
+        if isinstance(result, (bool, np.bool_)):
+            return bool(result)
+    except (TypeError, ValueError):
+        pass
+    return False
+
+
+def _canonical_series(series: pl.Series, fill: str | None) -> list[str | None]:
     """Canonical labels; missing values become ``fill`` (or stay ``None``)."""
     values: list[str | None] = []
-    for value in series.to_numpy(dtype=object):
-        if value is None or (not isinstance(value, (str, bytes)) and pd.isna(value)):
+    for value in series.to_list():
+        if _is_missing(value):
             values.append(fill)
         else:
             values.append(_canonical(value))
     return values
 
 
-def _display_series(series: pd.Series) -> np.ndarray:
+def _display_series(series: pl.Series) -> np.ndarray:
     """Group/confidence values as strings, missing values named ``(missing)``."""
     return np.asarray(
         [
-            "(missing)" if pd.isna(value) else str(value)
-            for value in series.to_numpy(dtype=object)
+            "(missing)" if _is_missing(value) else str(value)
+            for value in series.to_list()
         ],
         dtype=object,
     )
@@ -997,10 +1048,12 @@ def _effective_labels(
     return labels
 
 
-def _row_orders(results_df: pd.DataFrame, stage: np.ndarray) -> np.ndarray:
+def _row_orders(results_df: pl.DataFrame, stage: np.ndarray) -> np.ndarray:
     """Per-row stage order, deriving it from appearance when absent."""
     if "stage_order" in results_df.columns:
-        return pd.to_numeric(results_df["stage_order"], errors="coerce").fillna(0).to_numpy(dtype=np.int64)
+        numeric = results_df["stage_order"].cast(pl.Float64, strict=False)
+        numeric = numeric.fill_null(0.0).fill_nan(0.0)
+        return numeric.cast(pl.Int64).to_numpy().astype(np.int64)
     ranking = _stage_ranking(list(stage), None)
     return np.asarray([ranking[name] for name in stage], dtype=np.int64)
 
@@ -1042,19 +1095,22 @@ def _ordered_stages(stage: np.ndarray, order: np.ndarray) -> list[str]:
 
 
 def _stage_kind_series(
-    results_df: pd.DataFrame,
+    results_df: pl.DataFrame,
     stage: np.ndarray,
     mapping: Mapping[str, str] | None,
 ) -> np.ndarray:
     if "stage_kind" in results_df.columns:
-        values = results_df["stage_kind"].to_numpy(dtype=object)
+        values = results_df["stage_kind"].to_list()
         return np.asarray(
-            ["unknown" if pd.isna(value) else str(value) for value in values],
+            ["unknown" if _is_missing(value) else str(value) for value in values],
             dtype=object,
         )
     mapping = mapping or {}
     return np.asarray(
-        [mapping.get(name, "unclaimed" if name == UNCLAIMED_STAGE else "unknown") for name in stage],
+        [
+            mapping.get(name, "unclaimed" if name == UNCLAIMED_STAGE else "unknown")
+            for name in stage
+        ],
         dtype=object,
     )
 
@@ -1075,7 +1131,9 @@ def _within_1(truth: np.ndarray, pred: np.ndarray) -> float | None:
     ]
     if not pairs:
         return None
-    return float(np.mean([abs(actual - guess) <= 1.0 + 1e-9 for actual, guess in pairs]))
+    return float(
+        np.mean([abs(actual - guess) <= 1.0 + 1e-9 for actual, guess in pairs])
+    )
 
 
 def _is_number(value: Any) -> bool:
@@ -1096,9 +1154,7 @@ def _f1(precision: float | None, recall: float | None) -> float | None:
     return 2.0 * precision * recall / (precision + recall)
 
 
-def _error_types(
-    truth: np.ndarray, pred: np.ndarray, abstain_label: str
-) -> np.ndarray:
+def _error_types(truth: np.ndarray, pred: np.ndarray, abstain_label: str) -> np.ndarray:
     kinds = np.full(truth.size, "wrong_label", dtype=object)
     kinds[(pred == abstain_label) & (truth != abstain_label)] = "false_abstain"
     kinds[(pred != abstain_label) & (truth == abstain_label)] = "missed_abstain"
@@ -1106,7 +1162,7 @@ def _error_types(
 
 
 def _level_order(values: np.ndarray) -> list[str]:
-    present = sorted(pd.unique(values), key=str)
+    present = sorted(set(np.asarray(values).tolist()), key=str)
     preferred = ["high", "medium", "low"]
     if set(present) <= set(preferred):
         return [level for level in preferred if level in present]
@@ -1128,8 +1184,8 @@ def _validated_output(
 
 def _as_row_array(values: Any, n_rows: int, name: str) -> np.ndarray:
     """Coerce values to a length-``n_rows`` object array; scalars broadcast."""
-    if isinstance(values, pd.Series):
-        array = values.to_numpy(dtype=object)
+    if isinstance(values, pl.Series):
+        array = np.asarray(values.to_list(), dtype=object)
     elif isinstance(values, np.ndarray):
         array = values
     elif values is None or isinstance(values, (str, bytes)) or np.isscalar(values):
@@ -1137,9 +1193,7 @@ def _as_row_array(values: Any, n_rows: int, name: str) -> np.ndarray:
     else:
         array = np.asarray(list(values), dtype=object)
     if array.ndim != 1 or array.size != n_rows:
-        raise ValueError(
-            f"{name} must hold {n_rows} values, got shape {array.shape}"
-        )
+        raise ValueError(f"{name} must hold {n_rows} values, got shape {array.shape}")
     return array
 
 
@@ -1148,9 +1202,12 @@ def _proba_items(
 ) -> list[tuple[str, np.ndarray]]:
     if proba is None:
         return []
-    if isinstance(proba, pd.DataFrame):
+    if isinstance(proba, pl.DataFrame):
         items = [
-            (str(class_label), proba[class_label].to_numpy(dtype=float))
+            (
+                str(class_label),
+                proba[class_label].cast(pl.Float64).to_numpy().astype(float),
+            )
             for class_label in proba.columns
         ]
     elif isinstance(proba, Mapping):
@@ -1208,7 +1265,9 @@ def _proba_column_map(
     if proba_cols is None:
         return {}
     if isinstance(proba_cols, Mapping):
-        return {str(class_label): str(column) for class_label, column in proba_cols.items()}
+        return {
+            str(class_label): str(column) for class_label, column in proba_cols.items()
+        }
     mapping: dict[str, str] = {}
     for column in proba_cols:
         label = str(column)
@@ -1220,17 +1279,61 @@ def _proba_column_map(
     return mapping
 
 
-def _write_csv(frame: pd.DataFrame, path: Path, index: bool = False) -> Path:
-    frame.to_csv(path, index=index)
+def _series_from_array(name: str, values: np.ndarray) -> pl.Series:
+    """Infer a clean Polars dtype, falling back to Object only for mixed values."""
+    items = values.tolist()
+    try:
+        return pl.Series(name, items)
+    except (TypeError, ValueError):
+        return pl.Series(name, items, dtype=pl.Object)
+
+
+def _rows_frame(
+    rows: Sequence[Mapping[str, Any]], columns: Sequence[str]
+) -> pl.DataFrame:
+    """Build a flat frame with a fixed column list, even when it is empty."""
+    if not rows:
+        return pl.DataFrame(
+            {column: pl.Series(column, [], dtype=pl.Null) for column in columns}
+        )
+    return pl.DataFrame(
+        [{column: row.get(column) for column in columns} for row in rows]
+    )
+
+
+def _csv_frame(frame: pl.DataFrame) -> pl.DataFrame:
+    """Stringify Object columns so the CSV writer accepts mixed-type cells."""
+    object_columns = [
+        name for name, dtype in frame.schema.items() if dtype == pl.Object
+    ]
+    if not object_columns:
+        return frame
+    return frame.with_columns(
+        [
+            pl.col(name)
+            .map_elements(
+                lambda value: None if value is None else str(value),
+                return_dtype=pl.String,
+            )
+            .alias(name)
+            for name in object_columns
+        ]
+    )
+
+
+def _write_csv(frame: pl.DataFrame, path: Path) -> Path:
+    _csv_frame(frame).write_csv(path)
     return path
 
 
-def _records(frame: pd.DataFrame) -> list[dict[str, Any]]:
-    return [] if frame.empty else frame.to_dict(orient="records")
+def _records(frame: pl.DataFrame) -> list[dict[str, Any]]:
+    return [] if frame.is_empty() else frame.to_dicts()
 
 
 def _unique_slug(name: str, used: set[str]) -> str:
-    slug = "".join(character if character.isalnum() else "_" for character in name).strip("_")
+    slug = "".join(
+        character if character.isalnum() else "_" for character in name
+    ).strip("_")
     slug = slug or "stage"
     candidate = slug
     suffix = 2
@@ -1251,6 +1354,6 @@ def _plain(value: Any) -> Any:
         value = value.item()
     if isinstance(value, float) and not np.isfinite(value):
         return None
-    if isinstance(value, pd.Timestamp):
+    if isinstance(value, (datetime, date)):
         return value.isoformat()
     return value

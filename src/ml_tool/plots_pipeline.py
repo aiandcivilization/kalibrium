@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import pandas as pd
+import polars as pl
 from ml_tool import plot_style as st
 from ml_tool.pipeline_benchmark import UNCLAIMED_STAGE
 from ml_tool.plot_style import (
@@ -68,7 +68,7 @@ _GAP = 2.0
 # ---------------------------------------------------------------------------
 # data helpers
 # ---------------------------------------------------------------------------
-def _stage_frame(report: PipelineReport) -> pd.DataFrame:
+def _stage_frame(report: PipelineReport) -> pl.DataFrame:
     rows = [
         {
             "stage": entry.stage,
@@ -87,7 +87,7 @@ def _stage_frame(report: PipelineReport) -> pd.DataFrame:
     ]
     if not rows:
         raise ValueError("the report has no stage to plot")
-    return pd.DataFrame(rows)
+    return pl.DataFrame(rows)
 
 
 def _stage_colors(report: PipelineReport) -> dict[str, str]:
@@ -106,24 +106,24 @@ def _stage_colors(report: PipelineReport) -> dict[str, str]:
 _num = st.numeric_text
 
 
-def _stage_axis_labels(frame: pd.DataFrame) -> list[str]:
-    return [f"{row.stage}\nn={row.n:,}" for row in frame.itertuples(index=False)]
+def _stage_axis_labels(frame: pl.DataFrame) -> list[str]:
+    return [f"{row['stage']}\nn={row['n']:,}" for row in frame.iter_rows(named=True)]
 
 
-def _finding_deciders(frame: pd.DataFrame) -> str:
-    real = frame[frame["stage"] != UNCLAIMED_STAGE]
-    if real.empty or float(real["accuracy"].min()) >= 0.999:
+def _finding_deciders(frame: pl.DataFrame) -> str:
+    real = frame.filter(pl.col("stage") != UNCLAIMED_STAGE)
+    if real.is_empty() or float(real["accuracy"].min()) >= 0.999:
         share = float(frame["share"].max())
-        best = frame.loc[frame["share"].idxmax(), "stage"]
+        best = frame.filter(pl.col("share") == frame["share"].max())["stage"][0]
         return f"{best} decides {percent(share, 0)} of rows; every stage is exact"
-    worst = real.loc[real["accuracy"].idxmin()]
+    worst = real.filter(pl.col("accuracy") == real["accuracy"].min()).row(0, named=True)
     return (
         f"{worst['stage']} decides {percent(worst['share'], 0)} of rows "
         f"at {percent(worst['accuracy'], 0)} accuracy"
     )
 
 
-def _subtitle(report: PipelineReport, frame: pd.DataFrame, extra: str = "") -> str:
+def _subtitle(report: PipelineReport, frame: pl.DataFrame, extra: str = "") -> str:
     parts = [
         f"n = {report.n_rows:,} rows",
         f"{len(frame)} stages",
@@ -176,16 +176,20 @@ def plot_stage_breakdown(
     """
     frame = _stage_frame(report)
     count = len(frame)
-    real = frame[frame["stage"] != UNCLAIMED_STAGE]
-    if highlight is not None and str(highlight) in set(frame["stage"]):
+    real = frame.filter(pl.col("stage") != UNCLAIMED_STAGE)
+    if highlight is not None and str(highlight) in set(frame["stage"].to_list()):
         focus_stage = str(highlight)
-    elif not real.empty:
-        focus_stage = str(real.loc[real["accuracy"].idxmin(), "stage"])
+    elif not real.is_empty():
+        focus_stage = str(
+            real.filter(pl.col("accuracy") == real["accuracy"].min())["stage"][0]
+        )
     else:
-        focus_stage = str(frame.loc[frame["share"].idxmax(), "stage"])
+        focus_stage = str(
+            frame.filter(pl.col("share") == frame["share"].max())["stage"][0]
+        )
     focus_index = int(np.flatnonzero(frame["stage"].to_numpy() == focus_stage)[0])
-    labels = [str(value) for value in frame["stage"]]
-    shares = frame["share"].to_numpy(dtype=float)
+    labels = [str(value) for value in frame["stage"].to_list()]
+    shares = frame["share"].to_numpy().astype(float)
 
     fig, axes = st.canvas(
         (9.8, max(4.8, 0.54 * count + 3.0)),
@@ -238,10 +242,10 @@ def plot_stage_breakdown(
 
     axes_style(accuracy_ax, "x")
     st.baseline_zero(accuracy_ax, "x")
-    for position, row in enumerate(frame.itertuples(index=False)):
+    for position, row in enumerate(frame.iter_rows(named=True)):
         accuracy_ax.barh(
             position,
-            row.accuracy,
+            row["accuracy"],
             height=0.60,
             color=ACCENT if position == focus_index else CONTEXT,
             edgecolor=SURFACE,
@@ -249,11 +253,11 @@ def plot_stage_breakdown(
             zorder=3,
         )
         accuracy_ax.errorbar(
-            row.accuracy,
+            row["accuracy"],
             position,
             xerr=[
-                [max(0.0, row.accuracy - row.accuracy_lo)],
-                [max(0.0, row.accuracy_hi - row.accuracy)],
+                [max(0.0, row["accuracy"] - row["accuracy_lo"])],
+                [max(0.0, row["accuracy_hi"] - row["accuracy"])],
             ],
             fmt="none",
             ecolor=TEXT_SECONDARY,
@@ -261,12 +265,12 @@ def plot_stage_breakdown(
             capsize=0,
             zorder=4,
         )
-        label_x = max(row.accuracy, row.accuracy_hi) + 0.012
+        label_x = max(row["accuracy"], row["accuracy_hi"]) + 0.012
         _num(
             accuracy_ax,
             label_x,
             position,
-            percent(row.accuracy, 1),
+            percent(row["accuracy"], 1),
             tier="note",
             color=TEXT_PRIMARY if position == focus_index else TEXT_SECONDARY,
             weight="semibold" if position == focus_index else "normal",
@@ -279,12 +283,16 @@ def plot_stage_breakdown(
             tick.set_fontweight("semibold")
     accuracy_ax.invert_yaxis()
     accuracy_ax.set_xlim(0, 1.14)
-    percent_axis(accuracy_ax, "x", values=frame["accuracy"].to_numpy(dtype=float))
+    percent_axis(accuracy_ax, "x", values=frame["accuracy"].to_numpy().astype(float))
     accuracy_ax.set_xlabel(xlabel or "Accuracy (%)", labelpad=8)
     accuracy_ax.set_ylim(count - 0.45, -0.55)
     st.panel_title(
         accuracy_ax,
-        (panel_titles[1] if panel_titles else "Accuracy of the rows each stage decided · Wilson 95% CI"),
+        (
+            panel_titles[1]
+            if panel_titles
+            else "Accuracy of the rows each stage decided · Wilson 95% CI"
+        ),
     )
 
     if title is None:
@@ -313,17 +321,22 @@ def plot_error_attribution(
     xlabel: str | None = None,
 ) -> Figure:
     """Errors per stage, sorted, with each stage's share of the pipeline errors."""
-    frame = _stage_frame(report).sort_values(
-        ["errors", "order"], ascending=[False, True]
-    ).reset_index(drop=True)
+    frame = _stage_frame(report).sort(["errors", "order"], descending=[True, False])
     total = int(frame["errors"].sum())
     count = len(frame)
     focus_index = 0
-    if highlight is not None and str(highlight) in set(frame["stage"]):
-        focus_index = int(np.flatnonzero(frame["stage"].to_numpy() == str(highlight))[0])
+    if highlight is not None and str(highlight) in set(frame["stage"].to_list()):
+        focus_index = int(
+            np.flatnonzero(frame["stage"].to_numpy() == str(highlight))[0]
+        )
 
     fig, ax, _own = st.setup(
-        None, (9.8, max(3.8, 0.56 * count + 2.4)), top=0.76, bottom=0.18, left=0.22, right=0.92
+        None,
+        (9.8, max(3.8, 0.56 * count + 2.4)),
+        top=0.76,
+        bottom=0.18,
+        left=0.22,
+        right=0.92,
     )
     axes_style(ax, "x")
     st.baseline_zero(ax, "x")
@@ -331,19 +344,19 @@ def plot_error_attribution(
     maximum = max(int(frame["errors"].max()), 1)
     ax.barh(
         positions,
-        frame["errors"].to_numpy(dtype=float),
+        frame["errors"].to_numpy().astype(float),
         height=0.58,
         color=accent_colors(count, focus_index),
         edgecolor=SURFACE,
         linewidth=_GAP,
         zorder=3,
     )
-    for position, row in enumerate(frame.itertuples(index=False)):
+    for position, row in enumerate(frame.iter_rows(named=True)):
         _num(
             ax,
-            float(row.errors) + maximum * 0.015,
+            float(row["errors"]) + maximum * 0.015,
             position,
-            f"{int(row.errors)} · {percent(row.error_share, 0)}",
+            f"{int(row['errors'])} · {percent(row['error_share'], 0)}",
             tier="note",
             color=TEXT_PRIMARY if position == focus_index else TEXT_SECONDARY,
             weight="semibold" if position == focus_index else "normal",
@@ -363,7 +376,9 @@ def plot_error_attribution(
         if total == 0:
             title = "No pipeline error to attribute"
         else:
-            worst = frame.loc[frame["errors"].idxmax()]
+            worst = frame.filter(pl.col("errors") == frame["errors"].max()).row(
+                0, named=True
+            )
             title = (
                 f"{worst['stage']} carries {int(worst['errors'])} of the "
                 f"{total} errors ({percent(worst['error_share'], 0)} of all misses)"
@@ -400,35 +415,40 @@ def plot_accuracy_by_group_and_stage(
     panel_titles: Sequence[str] | None = None,
 ) -> Figure:
     """Accuracy over groups with a CI band, and the stage mix underneath."""
-    if group_col not in report.group_stage["group_col"].to_numpy():
+    if group_col not in report.group_stage["group_col"].to_list():
         raise KeyError(
             f"group column {group_col!r} is absent from the report; "
-            f"known: {sorted(report.group_stage['group_col'].unique())}"
+            f"known: {sorted(report.group_stage['group_col'].unique().to_list())}"
         )
-    table = report.group_stage[report.group_stage["group_col"] == group_col]
-    overall = table[table["stage"] == "all"].copy()
-    if overall.empty:
+    table = report.group_stage.filter(pl.col("group_col") == group_col)
+    overall = table.filter(pl.col("stage") == "all")
+    if overall.is_empty():
         raise ValueError(f"no overall accuracy row for group column {group_col!r}")
-    groups = overall["group"].tolist()
+    groups = overall["group"].to_list()
     x = np.arange(len(groups), dtype=float)
-    accuracy = overall["accuracy"].to_numpy(dtype=float)
-    low = overall["accuracy_lo"].to_numpy(dtype=float)
-    high = overall["accuracy_hi"].to_numpy(dtype=float)
+    accuracy = overall["accuracy"].to_numpy().astype(float)
+    low = overall["accuracy_lo"].to_numpy().astype(float)
+    high = overall["accuracy_hi"].to_numpy().astype(float)
 
     frame_stages = _stage_frame(report)
     colours = _stage_colors(report)
-    stages = frame_stages["stage"].tolist()
-    shares = (
-        table[table["stage"] != "all"]
-        .pivot_table(
-            index="stage",
-            columns="group",
-            values="share",
-            aggfunc="sum",
-            fill_value=0.0,
-        )
-        .reindex(index=stages, columns=groups, fill_value=0.0)
+    stages = frame_stages["stage"].to_list()
+    aggregated = (
+        table.filter(pl.col("stage") != "all")
+        .group_by(["stage", "group"])
+        .agg(pl.col("share").sum())
     )
+    share_lookup = {
+        (row["stage"], row["group"]): float(row["share"])
+        for row in aggregated.iter_rows(named=True)
+    }
+    shares = {
+        stage: np.asarray(
+            [share_lookup.get((stage, group), 0.0) for group in groups],
+            dtype=float,
+        )
+        for stage in stages
+    }
 
     fig, axes = st.canvas(
         (11.2, 7.2),
@@ -499,7 +519,7 @@ def plot_accuracy_by_group_and_stage(
     share_ax.grid(True, axis="y", color=GRID, linewidth=0.7, zorder=0)
     bottom = np.zeros(len(groups), dtype=float)
     for stage in stages:
-        values = shares.loc[stage].to_numpy(dtype=float)
+        values = shares[stage]
         share_ax.bar(
             x,
             values,
@@ -638,7 +658,9 @@ def plot_stage_confusions(
                     true_index + 0.5,
                     fmt_int(value),
                     tier="note",
-                    color=readable_on(BLUE_RAMP(min(recall[true_index, pred_index], 1.0))),
+                    color=readable_on(
+                        BLUE_RAMP(min(recall[true_index, pred_index], 1.0))
+                    ),
                     ha="center",
                 )
         st.panel_title(
@@ -684,24 +706,32 @@ def plot_counterfactual(
     xlabel: str | None = None,
 ) -> Figure:
     """Current accuracy against the oracle-per-stage accuracy (removal as whisker)."""
-    table = report.counterfactual.copy()
-    if table.empty:
+    table = report.counterfactual.clone()
+    if table.is_empty():
         raise ValueError("the report has no counterfactual block")
-    table = table.sort_values(["delta_oracle", "n"], ascending=[False, False]).reset_index(drop=True)
-    has_removal = bool(table["removal_accuracy"].notna().any())
+    table = table.sort(["delta_oracle", "n"], descending=[True, True])
+    removal = table["removal_accuracy"].cast(pl.Float64).to_numpy().astype(float)
+    has_removal = bool(np.isfinite(removal).any())
     count = len(table)
-    baseline = float(table["global_accuracy"].iloc[0])
+    baseline = float(table["global_accuracy"][0])
     focus_index = 0
-    if highlight is not None and str(highlight) in set(table["stage"]):
-        focus_index = int(np.flatnonzero(table["stage"].to_numpy() == str(highlight))[0])
+    if highlight is not None and str(highlight) in set(table["stage"].to_list()):
+        focus_index = int(
+            np.flatnonzero(table["stage"].to_numpy() == str(highlight))[0]
+        )
 
     fig, ax, _own = st.setup(
-        None, (10.0, max(4.2, 0.60 * count + 2.6)), top=0.76, bottom=0.19, left=0.21, right=0.94
+        None,
+        (10.0, max(4.2, 0.60 * count + 2.6)),
+        top=0.76,
+        bottom=0.19,
+        left=0.21,
+        right=0.94,
     )
     axes_style(ax, "x")
     st.baseline_zero(ax, "x")
     positions = np.arange(count, dtype=float)
-    values = table["oracle_accuracy"].to_numpy(dtype=float)
+    values = table["oracle_accuracy"].to_numpy().astype(float)
     ax.barh(
         positions,
         values,
@@ -712,7 +742,6 @@ def plot_counterfactual(
         zorder=3,
     )
     if has_removal:
-        removal = table["removal_accuracy"].to_numpy(dtype=float)
         for position, oracle, removed in zip(positions, values, removal, strict=False):
             if not np.isfinite(removed):
                 continue
@@ -731,12 +760,12 @@ def plot_counterfactual(
                 color=TEXT_SECONDARY,
                 zorder=5,
             )
-    for position, row in enumerate(table.itertuples(index=False)):
+    for position, row in enumerate(table.iter_rows(named=True)):
         _num(
             ax,
-            row.oracle_accuracy + 0.012,
+            row["oracle_accuracy"] + 0.012,
             position,
-            f"{percent(row.oracle_accuracy, 1)} ({st.points(row.delta_oracle)})",
+            f"{percent(row['oracle_accuracy'], 1)} ({st.points(row['delta_oracle'])})",
             tier="note",
             color=TEXT_PRIMARY if position == focus_index else TEXT_SECONDARY,
             weight="semibold" if position == focus_index else "normal",
@@ -763,7 +792,10 @@ def plot_counterfactual(
     )
     ax.set_yticks(positions)
     ax.set_yticklabels(
-        [f"{row.stage}\n{percent(row.share, 0)} of rows" for row in table.itertuples(index=False)]
+        [
+            f"{row['stage']}\n{percent(row['share'], 0)} of rows"
+            for row in table.iter_rows(named=True)
+        ]
     )
     for tick, position in zip(ax.get_yticklabels(), positions, strict=False):
         if position == focus_index:
@@ -775,7 +807,7 @@ def plot_counterfactual(
     ax.set_xlabel(xlabel or "Accuracy on all rows (%)", labelpad=8)
     ax.set_ylim(count - 0.45, -0.55)
 
-    top = table.iloc[0]
+    top = table.row(0, named=True)
     if title is None:
         if float(top["delta_oracle"]) <= 0:
             title = f"No stage can improve accuracy above {percent(baseline)}"
@@ -789,13 +821,10 @@ def plot_counterfactual(
     if subtitle is None:
         subtitle = _subtitle(report, stage_frame)
     if footnote is None:
-        footnote = (
-            "Bar = accuracy if this stage were perfect · "
-            + (
-                "whisker = accuracy if those rows took the fallback prediction"
-                if has_removal
-                else "removal not computed (no fallback prediction column)"
-            )
+        footnote = "Bar = accuracy if this stage were perfect · " + (
+            "whisker = accuracy if those rows took the fallback prediction"
+            if has_removal
+            else "removal not computed (no fallback prediction column)"
         )
     draw_frame(fig, title, subtitle, footnote)
     apply_annotations(ax, annotations)

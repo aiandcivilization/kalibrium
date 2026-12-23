@@ -602,7 +602,11 @@ TECHNIQUES: tuple[Technique, ...] = (
         kind="acceleration",
         summary="Symmetric per-channel Int8 linear weight quantization (~2x memory reduction), ideal composed with torch.compile for deployment.",
         source="https://github.com/pytorch/ao (Int8WeightOnlyConfig)",
-        default_params={"quantization": "int8_wo", "merge_lora": True, "torch_compile": True},
+        default_params={
+            "quantization": "int8_wo",
+            "merge_lora": True,
+            "torch_compile": True,
+        },
     ),
     Technique(
         slug="torchao-int4-wo",
@@ -610,7 +614,11 @@ TECHNIQUES: tuple[Technique, ...] = (
         kind="acceleration",
         summary="4-bit weight-only quantization cutting VRAM ~4x for memory-bandwidth bound inference.",
         source="https://github.com/pytorch/ao (Int4WeightOnlyConfig)",
-        default_params={"quantization": "int4_wo", "merge_lora": True, "torch_compile": True},
+        default_params={
+            "quantization": "int4_wo",
+            "merge_lora": True,
+            "torch_compile": True,
+        },
     ),
     Technique(
         slug="torchao-fp8-dq",
@@ -618,7 +626,11 @@ TECHNIQUES: tuple[Technique, ...] = (
         kind="acceleration",
         summary="Dynamic FP8 activation + FP8 weight quantization (Float8DynamicActivationFloat8WeightConfig) for Hopper/Ada GPUs.",
         source="https://github.com/pytorch/ao (Float8DynamicActivationFloat8WeightConfig)",
-        default_params={"quantization": "fp8_dq", "merge_lora": True, "torch_compile": True},
+        default_params={
+            "quantization": "fp8_dq",
+            "merge_lora": True,
+            "torch_compile": True,
+        },
     ),
     Technique(
         slug="torch-compile",
@@ -626,7 +638,11 @@ TECHNIQUES: tuple[Technique, ...] = (
         kind="acceleration",
         summary="Fuses dequantization, norms and activations into Triton/CUDA kernels; pair with LoRA merge_and_unload() to avoid graph breaks.",
         source="https://pytorch.org/docs/stable/torch.compiler.html",
-        default_params={"torch_compile": True, "compile_mode": "reduce-overhead", "dynamic": True},
+        default_params={
+            "torch_compile": True,
+            "compile_mode": "reduce-overhead",
+            "dynamic": True,
+        },
     ),
     Technique(
         slug="lora-merge-and-unload",

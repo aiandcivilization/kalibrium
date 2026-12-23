@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 import matplotlib.pyplot as plt
 import numpy as np
-import pandas as pd
+import polars as pl
 from matplotlib.patches import Patch
 from ml_tool import plot_style as st
 from ml_tool.plot_style import (
@@ -133,6 +133,11 @@ __all__ = [
 _num = st.numeric_text
 
 
+def _float_array(series: pl.Series) -> np.ndarray:
+    """Cast a polars series to float64, turning nulls and invalid cells into NaN."""
+    return series.cast(pl.Float64, strict=False).to_numpy()
+
+
 def _fmt_headline(value: float | str) -> str:
     if isinstance(value, str):
         return value
@@ -164,7 +169,9 @@ def _value_label(
     return fmt_value(value, decimals)
 
 
-def _focus_name(columns: Sequence[str], values: np.ndarray, highlight: str | None) -> str:
+def _focus_name(
+    columns: Sequence[str], values: np.ndarray, highlight: str | None
+) -> str:
     names = [str(column) for column in columns]
     if highlight is not None and str(highlight) in names:
         return str(highlight)
@@ -173,7 +180,12 @@ def _focus_name(columns: Sequence[str], values: np.ndarray, highlight: str | Non
     return names[int(np.argmax(finite))]
 
 
-def _rate(*, values: Sequence[float] | None = None, name: str | None = None, ylabel: str | None = None) -> bool:
+def _rate(
+    *,
+    values: Sequence[float] | None = None,
+    name: str | None = None,
+    ylabel: str | None = None,
+) -> bool:
     return is_rate(values, name=name, ylabel=ylabel)
 
 
@@ -211,9 +223,7 @@ def plot_headline(
     other unit (``"12.4 ms"``).  The CI, n and period belong in ``sublabel``.
     """
     ensure_style()
-    fig, ax, own = setup(
-        ax, (5.6, 3.1), top=0.93, bottom=0.10, left=0.06, right=0.95
-    )
+    fig, ax, own = setup(ax, (5.6, 3.1), top=0.93, bottom=0.10, left=0.06, right=0.95)
     ax.set_axis_off()
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
@@ -312,7 +322,9 @@ def _normalise_cm(matrix: np.ndarray, mode: str | None) -> np.ndarray:
         denominator = np.array([[matrix.sum()]])
     else:
         raise ValueError(f"unsupported normalisation: {mode!r}")
-    return np.divide(matrix, denominator, out=np.zeros_like(matrix), where=denominator > 0)
+    return np.divide(
+        matrix, denominator, out=np.zeros_like(matrix), where=denominator > 0
+    )
 
 
 def _cm_stats(matrix: np.ndarray) -> tuple[float, np.ndarray, np.ndarray, int]:
@@ -377,7 +389,10 @@ def _draw_confusion(
     ax.set_xticklabels([str(label) for label in labels])
     ax.set_yticklabels([str(label) for label in labels] if show_y else [])
     rotate_labels_if_needed(
-        ax, [str(label) for label in labels], threshold=8, fontsize=st.preset_size("note")
+        ax,
+        [str(label) for label in labels],
+        threshold=8,
+        fontsize=st.preset_size("note"),
     )
     ax.tick_params(
         axis="both", colors=TEXT_SECONDARY, labelsize=st.preset_size("note"), length=0
@@ -389,7 +404,15 @@ def _draw_confusion(
             if normalised:
                 text = "0%" if value < 0.005 else percent(value, 0)
                 colour = readable_on(BLUE_RAMP(min(max(value, 0.0) / ceiling, 1.0)))
-                _num(ax, col + 0.5, row + 0.5, text, color=colour, ha="center", tier="note")
+                _num(
+                    ax,
+                    col + 0.5,
+                    row + 0.5,
+                    text,
+                    color=colour,
+                    ha="center",
+                    tier="note",
+                )
                 continue
             if value <= 0:
                 continue
@@ -435,9 +458,7 @@ def plot_confusion_matrix(
     accuracy, recall, _predicted, total = _cm_stats(matrix)
     display = _normalise_cm(matrix, normalize)
     size = 6.4 if len(labels) <= 6 else 6.4 + 0.35 * (len(labels) - 6)
-    fig, ax, own = setup(
-        ax, (size, size), top=0.80, bottom=0.15, left=0.17, right=0.96
-    )
+    fig, ax, own = setup(ax, (size, size), top=0.80, bottom=0.15, left=0.17, right=0.96)
     _draw_confusion(
         ax,
         display,
@@ -563,22 +584,52 @@ def plot_confusion_pair(
 # -- metric over time ------------------------------------------------------
 
 
+def _wide_columns(wide: pl.DataFrame, period_col: str) -> list[str]:
+    """Return the value columns of a wide period frame, excluding the period key."""
+    return [column for column in wide.columns if column != period_col]
+
+
+def _wide_matrix(
+    wide: pl.DataFrame,
+    period_col: str,
+    columns: Sequence[str] | None = None,
+) -> np.ndarray:
+    """Extract aligned float columns from a wide frame, filling missing cells with NaN."""
+    names = list(columns) if columns is not None else _wide_columns(wide, period_col)
+    if not names:
+        return np.empty((wide.height, 0), dtype=float)
+    out = np.empty((wide.height, len(names)), dtype=float)
+    for index, name in enumerate(names):
+        if name in wide.columns:
+            out[:, index] = _float_array(wide[name])
+        else:
+            out[:, index] = np.nan
+    return out
+
+
 def _wide(
-    df: pd.DataFrame,
+    df: pl.DataFrame,
     period_col: str,
     series_col: str | None,
     value_col: str,
     agg: str = "mean",
-) -> pd.DataFrame:
+) -> pl.DataFrame:
+    """Aggregate long rows into one period column plus one column per series."""
+    expression = getattr(pl.col(value_col), agg)()
     if series_col is None:
-        grouped = df.groupby(period_col, dropna=False)[value_col].agg(agg)
-        return grouped.to_frame(value_col).sort_index()
-    grouped = df.groupby([period_col, series_col], dropna=False)[value_col].agg(agg)
-    return grouped.unstack().sort_index()
+        return df.group_by(period_col).agg(expression).sort(period_col, nulls_last=True)
+    return df.pivot(
+        on=series_col,
+        index=period_col,
+        values=value_col,
+        aggregate_function=agg,
+        sort_columns=True,
+        maintain_order=False,
+    ).sort(period_col, nulls_last=True)
 
 
 def plot_metric_by_period(
-    df: pd.DataFrame,
+    df: pl.DataFrame,
     period_col: str,
     value_col: str,
     lo_col: str | None = None,
@@ -604,14 +655,15 @@ def plot_metric_by_period(
     for column in (period_col, value_col):
         if column not in df.columns:
             raise ValueError(f"missing column: {column}")
-    work = df.copy()
+    work = df
     wide = _wide(work, period_col, series_col, value_col)
-    if wide.empty:
+    if wide.is_empty():
         raise ValueError("no rows to plot")
-    periods = list(wide.index)
+    periods = wide[period_col].to_list()
     x = np.arange(len(periods), dtype=float)
-    values = wide.to_numpy(dtype=float)
-    columns = [str(column) if series_col else value_col for column in wide.columns]
+    series_names = _wide_columns(wide, period_col)
+    columns = [str(column) if series_col else value_col for column in series_names]
+    values = _wide_matrix(wide, period_col, series_names)
     display_names = [pretty(str(column)) for column in columns]
     focus = _focus_name(columns, values, highlight) if series_col else str(value_col)
     categorical = palette == "categorical"
@@ -636,15 +688,20 @@ def plot_metric_by_period(
     )
     axes_style(ax, "y")
 
+    low_values: np.ndarray | None = None
+    high_values: np.ndarray | None = None
     if has_band:
-        low = _wide(work, period_col, series_col, lo_col).reindex(wide.index)
-        high = _wide(work, period_col, series_col, hi_col).reindex(wide.index)
+        low = _wide(work, period_col, series_col, lo_col)
+        high = _wide(work, period_col, series_col, hi_col)
         if series_col:
-            low = low.reindex(columns=wide.columns)
-            high = high.reindex(columns=wide.columns)
-        for index in range(wide.shape[1]):
-            lo = low.to_numpy(dtype=float)[:, index]
-            hi = high.to_numpy(dtype=float)[:, index]
+            low_values = _wide_matrix(low, period_col, series_names)
+            high_values = _wide_matrix(high, period_col, series_names)
+        else:
+            low_values = _wide_matrix(low, period_col)
+            high_values = _wide_matrix(high, period_col)
+        for index in range(len(series_names)):
+            lo = low_values[:, index]
+            hi = high_values[:, index]
             valid = np.isfinite(lo) & np.isfinite(hi)
             if valid.sum() >= 2:
                 ax.fill_between(
@@ -684,7 +741,8 @@ def plot_metric_by_period(
             last_points,
             display_names,
             colors=[
-                TEXT_PRIMARY if str(name) == focus else TEXT_SECONDARY for name in columns
+                TEXT_PRIMARY if str(name) == focus else TEXT_SECONDARY
+                for name in columns
             ],
         )
 
@@ -719,13 +777,20 @@ def plot_metric_by_period(
     step = 1 if len(labels) <= 12 else max(1, len(labels) // 8)
     ax.set_xticks(x[::step])
     ax.set_xticklabels(labels[::step])
-    ax.set_xlim(-0.4, len(labels) - 1 + (max(0.9, 0.20 * len(labels)) if series_col else 0.4))
+    ax.set_xlim(
+        -0.4, len(labels) - 1 + (max(0.9, 0.20 * len(labels)) if series_col else 0.4)
+    )
 
     if has_n:
-        counts = _wide(work, period_col, series_col, n_col, agg="max").reindex(wide.index)
-        if series_col:
-            counts = counts.reindex(columns=wide.columns)
-        n_values = counts.max(axis=1).to_numpy(dtype=float)
+        counts = _wide(work, period_col, series_col, n_col, agg="max")
+        count_matrix = (
+            _wide_matrix(counts, period_col, series_names)
+            if series_col
+            else _wide_matrix(counts, period_col)
+        )
+        finite_counts = np.where(np.isfinite(count_matrix), count_matrix, -np.inf)
+        n_values = finite_counts.max(axis=1)
+        n_values = np.where(np.isfinite(n_values), n_values, np.nan)
         y_row = -0.16
         ax.text(
             -0.012,
@@ -759,8 +824,8 @@ def plot_metric_by_period(
     ax.set_xlabel(xlabel or "", labelpad=40 if has_n and xlabel else 9)
 
     bounds = [values]
-    if has_band and low is not None and high is not None:
-        bounds.extend([low.to_numpy(dtype=float), high.to_numpy(dtype=float)])
+    if has_band and low_values is not None and high_values is not None:
+        bounds.extend([low_values, high_values])
     finite = np.concatenate(bounds)
     finite = finite[np.isfinite(finite)]
     if finite.size:
@@ -796,8 +861,12 @@ def plot_metric_by_period(
 
     if title is None:
         if values.shape[1] == 1:
-            first_value = float(focus_values[np.flatnonzero(np.isfinite(focus_values))[0]])
-            last_value = float(focus_values[np.flatnonzero(np.isfinite(focus_values))[-1]])
+            first_value = float(
+                focus_values[np.flatnonzero(np.isfinite(focus_values))[0]]
+            )
+            last_value = float(
+                focus_values[np.flatnonzero(np.isfinite(focus_values))[-1]]
+            )
             delta = last_value - first_value
             verb = _title_verb(delta, 0.002 if rate else 1e-6)
             first_text = format_rate(first_value) if rate else fmt_value(first_value)
@@ -848,7 +917,7 @@ def _is_numeric_like(labels: Sequence[Any]) -> bool:
 
 
 def plot_per_class_bars(
-    df: pd.DataFrame,
+    df: pl.DataFrame,
     label_col: str,
     metric_cols: Sequence[str] | Mapping[str, str],
     title: str | None = None,
@@ -870,18 +939,18 @@ def plot_per_class_bars(
     if label_col not in df.columns:
         raise ValueError(f"missing label column: {label_col}")
 
-    work = df[[label_col, *columns]].copy()
+    work = df[[label_col, *columns]]
     labels = [str(label) for label in work[label_col]]
     first_metric = next(iter(columns))
     if not _is_numeric_like(labels):
-        order = np.argsort(-work[first_metric].to_numpy(dtype=float))
-        work = work.iloc[order].reset_index(drop=True)
+        order = np.argsort(-_float_array(work[first_metric]))
+        work = work.gather(order)
         labels = [str(label) for label in work[label_col]]
     count = len(work)
     metrics = list(columns)
-    rate = _rate(values=work[metrics].to_numpy(dtype=float), name=first_metric)
+    rate = _rate(values=work[metrics].to_numpy().astype(float), name=first_metric)
 
-    first_values = work[first_metric].to_numpy(dtype=float)
+    first_values = _float_array(work[first_metric])
     if highlight is not None and str(highlight) in labels:
         focus_label = str(highlight)
     else:
@@ -907,10 +976,16 @@ def plot_per_class_bars(
         axes_style(panel, "x")
         panel.grid(False)
         panel.grid(True, axis="x", color=GRID, linewidth=0.7, zorder=0)
-        values = work[metric].to_numpy(dtype=float)
-        focus_index = labels.index(focus_label) if focus_label in labels else int(np.nanargmin(values))
+        values = _float_array(work[metric])
+        focus_index = (
+            labels.index(focus_label)
+            if focus_label in labels
+            else int(np.nanargmin(values))
+        )
         colours = (
-            categorical_colors(count) if palette == "categorical" else accent_colors(count, focus_index)
+            categorical_colors(count)
+            if palette == "categorical"
+            else accent_colors(count, focus_index)
         )
         st.baseline_zero(panel, "x")
         panel.barh(
@@ -924,8 +999,8 @@ def plot_per_class_bars(
         )
         if ci_cols and metric in ci_cols:
             lo_col, hi_col = ci_cols[metric]
-            lo = work[lo_col].to_numpy(dtype=float)
-            hi = work[hi_col].to_numpy(dtype=float)
+            lo = _float_array(work[lo_col])
+            hi = _float_array(work[hi_col])
             panel.errorbar(
                 values,
                 positions,
@@ -938,8 +1013,10 @@ def plot_per_class_bars(
             )
         upper_values = values
         if ci_cols and metric in ci_cols:
-            upper_values = work[ci_cols[metric][1]].to_numpy(dtype=float)
-        for position, value, upper in zip(positions, values, upper_values, strict=False):
+            upper_values = _float_array(work[ci_cols[metric][1]])
+        for position, value, upper in zip(
+            positions, values, upper_values, strict=False
+        ):
             if not np.isfinite(value):
                 continue
             text = format_rate(value) if rate else fmt_value(value, 2)
@@ -974,13 +1051,21 @@ def plot_per_class_bars(
             panel.set_xlabel(xlabel or ("Score (%)" if rate else "Score"), labelpad=8)
 
     if title is None:
-        weakest_value = float(first_values[labels.index(focus_label)]) if focus_label in labels else float(np.nanmin(first_values))
+        weakest_value = (
+            float(first_values[labels.index(focus_label)])
+            if focus_label in labels
+            else float(np.nanmin(first_values))
+        )
         text = format_rate(weakest_value) if rate else fmt_value(weakest_value, 2)
         title = f"{columns[first_metric]} is weakest for {_label_text(focus_label)} at {text}"
     if subtitle is None:
         subtitle = f"{count} classes · per-class breakdown"
     if footnote is None:
-        footnote = "Bars: one class each · whiskers: 95% confidence interval" if ci_cols else FOOTNOTE
+        footnote = (
+            "Bars: one class each · whiskers: 95% confidence interval"
+            if ci_cols
+            else FOOTNOTE
+        )
     frame(fig, title, subtitle, footnote)
     apply_annotations(flat[0], annotations)
     return fig
@@ -1011,7 +1096,9 @@ def plot_class_distribution(
     if not labels:
         raise ValueError("true_counts is empty")
     truth = np.array([float(true_counts[label]) for label in labels], dtype=float)
-    predicted = np.array([float(pred_counts.get(label, 0)) for label in labels], dtype=float)
+    predicted = np.array(
+        [float(pred_counts.get(label, 0)) for label in labels], dtype=float
+    )
     deltas = predicted - truth
     order = np.argsort(-deltas)
     labels = [labels[int(index)] for index in order]
@@ -1020,11 +1107,20 @@ def plot_class_distribution(
     deltas = deltas[order]
     count = len(labels)
     worst = int(np.argmax(np.abs(deltas)))
-    focus = str(highlight) if highlight is not None and str(highlight) in labels else labels[worst]
+    focus = (
+        str(highlight)
+        if highlight is not None and str(highlight) in labels
+        else labels[worst]
+    )
     focus_index = labels.index(focus)
 
     fig, ax, own = setup(
-        ax, (8.8, max(3.6, 0.52 * count + 2.2)), top=0.78, bottom=0.17, left=0.19, right=0.92
+        ax,
+        (8.8, max(3.6, 0.52 * count + 2.2)),
+        top=0.78,
+        bottom=0.17,
+        left=0.19,
+        right=0.92,
     )
     axes_style(ax, "x")
     ax.grid(False)
@@ -1087,16 +1183,16 @@ def plot_class_distribution(
         if abs(delta) < 0.5:
             title = f"Predicted and true counts agree for {_label_text(focus)}"
         else:
-            title = (
-                f"{_label_text(focus)} is {direction} by {fmt_int(abs(delta))} rows"
-            )
+            title = f"{_label_text(focus)} is {direction} by {fmt_int(abs(delta))} rows"
     if subtitle is None:
         subtitle = (
             f"n = {int(truth.sum()):,} rows · {count} classes · "
             f"largest gap {percent(abs(delta) / max(float(truth.sum()), 1))} of rows"
         )
     if footnote is None:
-        footnote = "Bars: predicted minus true · accent: the largest gap · values in rows"
+        footnote = (
+            "Bars: predicted minus true · accent: the largest gap · values in rows"
+        )
     finish(fig, ax, own, title, subtitle, footnote)
     apply_annotations(ax, annotations)
     return fig
@@ -1106,7 +1202,7 @@ def plot_class_distribution(
 
 
 def plot_reliability_diagram(
-    curve_df: pd.DataFrame,
+    curve_df: pl.DataFrame,
     ece: float | None = None,
     title: str | None = None,
     subtitle: str | None = None,
@@ -1128,16 +1224,16 @@ def plot_reliability_diagram(
     missing = required - set(curve_df.columns)
     if missing:
         raise ValueError(f"missing columns: {sorted(missing)}")
-    if curve_df.empty:
+    if curve_df.is_empty():
         raise ValueError("curve_df is empty")
-    curve = curve_df.copy()
+    curve = curve_df
     if "count" not in curve.columns:
-        curve["count"] = 1
-    confidence = curve["confidence"].to_numpy(dtype=float)
-    accuracy = curve["accuracy"].to_numpy(dtype=float)
-    counts = curve["count"].to_numpy(dtype=float)
-    bin_lo = curve["bin_lo"].to_numpy(dtype=float)
-    bin_hi = curve["bin_hi"].to_numpy(dtype=float)
+        curve = curve.with_columns(pl.lit(1).alias("count"))
+    confidence = _float_array(curve["confidence"])
+    accuracy = _float_array(curve["accuracy"])
+    counts = _float_array(curve["count"])
+    bin_lo = _float_array(curve["bin_lo"])
+    bin_hi = _float_array(curve["bin_hi"])
     widths = np.maximum(bin_hi - bin_lo, 0.04)
     centres = (bin_lo + bin_hi) / 2
     observed = np.isfinite(confidence) & np.isfinite(accuracy) & (counts > 0)
@@ -1161,7 +1257,9 @@ def plot_reliability_diagram(
         main, hist = axes[0, 0], axes[1, 0]
         axes_style(hist, "y")
     else:
-        fig, main, _own = setup(None, (6.9, 6.4), top=0.80, bottom=0.13, left=0.12, right=0.965)
+        fig, main, _own = setup(
+            None, (6.9, 6.4), top=0.80, bottom=0.13, left=0.12, right=0.965
+        )
         hist = None
     axes_style(main, "y")
 
@@ -1275,7 +1373,7 @@ def plot_reliability_diagram(
 
 
 def plot_coverage_curve(
-    df: pd.DataFrame,
+    df: pl.DataFrame,
     title: str | None = None,
     subtitle: str | None = None,
     footnote: str | None = None,
@@ -1296,10 +1394,10 @@ def plot_coverage_curve(
     missing = required - set(df.columns)
     if missing:
         raise ValueError(f"missing columns: {sorted(missing)}")
-    curve = df.sort_values("level")
-    levels = curve["level"].to_numpy(dtype=float)
-    coverage = np.clip(curve["coverage"].to_numpy(dtype=float), 0.0, 1.0)
-    sizes = curve["mean_set_size"].to_numpy(dtype=float)
+    curve = df.sort("level", nulls_last=True)
+    levels = _float_array(curve["level"])
+    coverage = np.clip(_float_array(curve["coverage"]), 0.0, 1.0)
+    sizes = _float_array(curve["mean_set_size"])
     if levels.size == 0:
         raise ValueError("df is empty")
 
@@ -1319,7 +1417,9 @@ def plot_coverage_curve(
         top, bottom = axes[0, 0], axes[1, 0]
         axes_style(bottom, "y")
     else:
-        fig, top, _own = setup(None, (6.9, 6.4), top=0.80, bottom=0.13, left=0.12, right=0.965)
+        fig, top, _own = setup(
+            None, (6.9, 6.4), top=0.80, bottom=0.13, left=0.12, right=0.965
+        )
         bottom = None
     axes_style(top, "y")
 
@@ -1341,7 +1441,9 @@ def plot_coverage_curve(
         fontsize=st.preset_size("note"),
         color=TEXT_SECONDARY,
     )
-    top.fill_between(levels, levels, coverage, color=ACCENT, alpha=0.12, linewidth=0, zorder=2)
+    top.fill_between(
+        levels, levels, coverage, color=ACCENT, alpha=0.12, linewidth=0, zorder=2
+    )
     top.plot(
         levels,
         coverage,
@@ -1382,7 +1484,10 @@ def plot_coverage_curve(
         bottom.set_ylim(0, float(sizes.max()) * 1.22 if sizes.size else 1.0)
         percent_axis(bottom, "x", values=levels)
         bottom.set_xlim(0.0, 1.0)
-        for position, value in ((float(levels[0]), float(sizes[0])), (float(levels[-1]), float(sizes[-1]))):
+        for position, value in (
+            (float(levels[0]), float(sizes[0])),
+            (float(levels[-1]), float(sizes[-1])),
+        ):
             bottom.annotate(
                 f"{value:.2f}",
                 xy=(position, value),
@@ -1427,7 +1532,7 @@ def plot_coverage_curve(
 
 
 def plot_set_size_hist(
-    sizes: Sequence[int] | np.ndarray | pd.Series,
+    sizes: Sequence[int] | np.ndarray | pl.Series,
     title: str | None = None,
     ax: Axes | None = None,
     *,
@@ -1448,9 +1553,7 @@ def plot_set_size_hist(
     median = float(np.median(values))
     mean = float(values.mean())
 
-    fig, ax, own = setup(
-        ax, (8.2, 5.0), top=0.78, bottom=0.17, left=0.10, right=0.96
-    )
+    fig, ax, own = setup(ax, (8.2, 5.0), top=0.78, bottom=0.17, left=0.10, right=0.96)
     axes_style(ax, "y")
     positions = np.arange(support, dtype=float)
     st.baseline_zero(ax, "y")
@@ -1495,7 +1598,9 @@ def plot_set_size_hist(
                     tier="note",
                     ha="center",
                     va="bottom",
-                    color=TEXT_PRIMARY if int(position) == median_index else TEXT_SECONDARY,
+                    color=TEXT_PRIMARY
+                    if int(position) == median_index
+                    else TEXT_SECONDARY,
                     weight="semibold" if int(position) == median_index else "normal",
                     bbox={"facecolor": SURFACE, "edgecolor": "none", "pad": 1.0},
                     zorder=6,
@@ -1506,7 +1611,9 @@ def plot_set_size_hist(
         title = f"Half of the prediction sets hold {median:g} label{plural} or fewer"
     if subtitle is None:
         empty_rate = float((values == 0).mean())
-        subtitle = f"n = {values.size:,} sets · mean {mean:.2f} · empty {percent(empty_rate)}"
+        subtitle = (
+            f"n = {values.size:,} sets · mean {mean:.2f} · empty {percent(empty_rate)}"
+        )
     if footnote is None:
         footnote = "Set size = number of labels kept at the target coverage"
     finish(fig, ax, own, title, subtitle, footnote)
@@ -1559,9 +1666,7 @@ def plot_learning_curve(
         else series_names[0]
     )
 
-    fig, ax, own = setup(
-        ax, (8.8, 5.4), top=0.78, bottom=0.16, left=0.10, right=0.86
-    )
+    fig, ax, own = setup(ax, (8.8, 5.4), top=0.78, bottom=0.16, left=0.10, right=0.86)
     axes_style(ax, "y")
     last_points: list[tuple[float, float]] = []
     last_labels: list[str] = []
@@ -1653,11 +1758,17 @@ def plot_learning_curve(
     else:
         focus_point = monitor_points[-1]
     if title is None:
-        value_text = format_rate(focus_point[1]) if rate else fmt_value(float(focus_point[1]))
+        value_text = (
+            format_rate(focus_point[1]) if rate else fmt_value(float(focus_point[1]))
+        )
         if best_step is not None:
-            title = f"{monitor_name} peaks at {value_text} at step {int(focus_point[0])}"
+            title = (
+                f"{monitor_name} peaks at {value_text} at step {int(focus_point[0])}"
+            )
         else:
-            title = f"{monitor_name} ends at {value_text} after {int(focus_point[0])} steps"
+            title = (
+                f"{monitor_name} ends at {value_text} after {int(focus_point[0])} steps"
+            )
     if subtitle is None:
         subtitle = f"{len(series_names)} series · {len(all_values)} logged points"
     if footnote is None:
@@ -1668,7 +1779,7 @@ def plot_learning_curve(
 
 
 def plot_leaderboard(
-    df: pd.DataFrame,
+    df: pl.DataFrame,
     name_col: str,
     value_col: str,
     highlight: str | None = None,
@@ -1686,16 +1797,20 @@ def plot_leaderboard(
     for column in (name_col, value_col):
         if column not in df.columns:
             raise ValueError(f"missing column: {column}")
-    work = df[[name_col, value_col] + (list(ci_cols) if ci_cols else [])].dropna().copy()
-    if work.empty:
+    work = df[[name_col, value_col] + (list(ci_cols) if ci_cols else [])].drop_nulls()
+    if work.is_empty():
         raise ValueError("df is empty")
-    work = work.sort_values(value_col, ascending=True).reset_index(drop=True)
+    work = work.sort(value_col, nulls_last=True)
     names = [str(name) for name in work[name_col]]
-    values = work[value_col].to_numpy(dtype=float)
+    values = _float_array(work[value_col])
     rate = _rate(values=values, name=value_col)
     best_index = int(np.argmin(values) if lower_is_better else np.argmax(values))
     best_name = names[best_index]
-    focus = str(highlight) if highlight is not None and str(highlight) in names else best_name
+    focus = (
+        str(highlight)
+        if highlight is not None and str(highlight) in names
+        else best_name
+    )
     focus_index = names.index(focus)
     count = len(work)
 
@@ -1722,8 +1837,8 @@ def plot_leaderboard(
         zorder=3,
     )
     if ci_cols:
-        lo = work[ci_cols[0]].to_numpy(dtype=float)
-        hi = work[ci_cols[1]].to_numpy(dtype=float)
+        lo = _float_array(work[ci_cols[0]])
+        hi = _float_array(work[ci_cols[1]])
         ax.errorbar(
             values,
             positions,
@@ -1744,7 +1859,7 @@ def plot_leaderboard(
             tick.set_color(TEXT_SECONDARY)
     upper_values = values
     if ci_cols:
-        upper_values = work[ci_cols[1]].to_numpy(dtype=float)
+        upper_values = _float_array(work[ci_cols[1]])
     for position, value, upper in zip(positions, values, upper_values, strict=False):
         text = format_rate(value) if rate else fmt_value(value)
         anchor = max(value, upper) if np.isfinite(upper) else value
@@ -1761,7 +1876,10 @@ def plot_leaderboard(
     ax.set_xlim(0, float(np.nanmax(values)) * 1.16)
     if rate:
         rate_axis(ax, "x", values, name=value_col)
-    ax.set_xlabel(xlabel or (f"{pretty(value_col)} (%)" if rate else pretty(value_col)), labelpad=9)
+    ax.set_xlabel(
+        xlabel or (f"{pretty(value_col)} (%)" if rate else pretty(value_col)),
+        labelpad=9,
+    )
 
     direction = "lower is better" if lower_is_better else "higher is better"
     if title is None:
@@ -1783,7 +1901,7 @@ def plot_leaderboard(
 
 
 def plot_stacked_share(
-    df: pd.DataFrame,
+    df: pl.DataFrame,
     category_col: str,
     part_col: str,
     value_col: str,
@@ -1805,32 +1923,38 @@ def plot_stacked_share(
     for column in (category_col, part_col, value_col):
         if column not in df.columns:
             raise ValueError(f"missing column: {column}")
-    work = df[[category_col, part_col, value_col]].copy()
-    categories = list(pd.unique(work[category_col]))
+    work = df[[category_col, part_col, value_col]]
+    categories = work[category_col].unique(maintain_order=True).to_list()
     parts = (
-        work.groupby(part_col, dropna=False)[value_col]
-        .sum()
-        .sort_values(ascending=False)
-        .index.tolist()
+        work.group_by(part_col)
+        .agg(pl.col(value_col).sum().alias("__total__"))
+        .sort("__total__", descending=True)
+        .get_column(part_col)
+        .to_list()
     )
-    pivot = (
-        work.pivot_table(
-            index=category_col,
-            columns=part_col,
-            values=value_col,
-            aggfunc="sum",
-            fill_value=0.0,
-        )
-        .reindex(index=categories, columns=parts, fill_value=0.0)
+    grouped = work.group_by([category_col, part_col]).agg(
+        pl.col(value_col).sum().alias("__total__")
     )
-    totals = pivot.sum(axis=1).to_numpy(dtype=float)
+    category_positions = {value: index for index, value in enumerate(categories)}
+    part_positions = {value: index for index, value in enumerate(parts)}
+    matrix = np.zeros((len(categories), len(parts)), dtype=float)
+    for category, part, total in grouped.select(
+        category_col, part_col, "__total__"
+    ).iter_rows():
+        if category in category_positions and part in part_positions:
+            matrix[category_positions[category], part_positions[part]] = float(total)
+    totals = matrix.sum(axis=1)
     shares = np.divide(
-        pivot.to_numpy(dtype=float),
+        matrix,
         totals[:, None],
-        out=np.zeros_like(pivot.to_numpy(dtype=float)),
+        out=np.zeros_like(matrix),
         where=totals[:, None] > 0,
     )
-    colours = categorical_colors(len(parts)) if palette == "categorical" else accent_colors(len(parts), 0)
+    colours = (
+        categorical_colors(len(parts))
+        if palette == "categorical"
+        else accent_colors(len(parts), 0)
+    )
     count = len(categories)
 
     fig, ax, own = setup(
@@ -1901,12 +2025,14 @@ def plot_stacked_share(
             fontsize=st.preset_size("note"),
         )
 
-    overall = pivot.sum(axis=0) / max(float(pivot.to_numpy().sum()), 1e-9)
-    top_part = str(overall.idxmax())
+    overall = matrix.sum(axis=0) / max(float(matrix.sum()), 1e-9)
+    top_part = str(parts[int(np.argmax(overall))])
     if title is None:
         title = f"{_label_text(top_part)} holds {percent(overall.max(), 0)} of all rows"
     if subtitle is None:
-        subtitle = f"n = {int(totals.sum()):,} rows · {count} categories · {len(parts)} parts"
+        subtitle = (
+            f"n = {int(totals.sum()):,} rows · {count} categories · {len(parts)} parts"
+        )
     if footnote is None:
         footnote = "Bars: 100 % of each category · segments stacked by overall share"
     finish(fig, ax, own, title, subtitle, footnote)
@@ -2139,7 +2265,10 @@ def plot_dataset_diff(
         schema_bits.append("-" + ", ".join(summary.columns_removed))
     if summary.dtype_changes:
         schema_bits.append(
-            "~" + ", ".join(f"{name}: {change}" for name, change in summary.dtype_changes.items())
+            "~"
+            + ", ".join(
+                f"{name}: {change}" for name, change in summary.dtype_changes.items()
+            )
         )
     mode = "keyed diff" if summary.keyed else "row-multiset diff"
     default_subtitle = (
@@ -2157,7 +2286,9 @@ def plot_dataset_diff(
                 f"and changes {summary.changed:,}"
             )
     if footnote is None:
-        footnote = "Accent: the largest change in each panel · unchanged rows stay hidden"
+        footnote = (
+            "Accent: the largest change in each panel · unchanged rows stay hidden"
+        )
     frame(fig, title, subtitle or default_subtitle, footnote)
     if target_ax is not None:
         apply_annotations(target_ax, annotations)
@@ -2165,11 +2296,12 @@ def plot_dataset_diff(
         apply_annotations(delta_ax, annotations)
     return fig
 
+
 # -- checkpoint benchmark --------------------------------------------------
 
 
 def plot_checkpoint_benchmark(
-    df: pd.DataFrame,
+    df: pl.DataFrame,
     label_col: str,
     metric_cols: Sequence[str],
     title: str | None = None,
@@ -2191,9 +2323,9 @@ def plot_checkpoint_benchmark(
             raise ValueError(f"missing column: {column}")
     if not metric_cols:
         raise ValueError("metric_cols is empty")
-    work = df[[label_col, *metric_cols]].copy()
-    work = work.dropna(subset=[label_col]).reset_index(drop=True)
-    if work.empty:
+    work = df[[label_col, *metric_cols]]
+    work = work.drop_nulls(subset=[label_col])
+    if work.is_empty():
         raise ValueError("df is empty")
 
     def direction(metric: str) -> bool:
@@ -2201,9 +2333,9 @@ def plot_checkpoint_benchmark(
             return bool(lower_is_better.get(metric, True))
         return bool(lower_is_better)
 
-    first = pd.to_numeric(work[metric_cols[0]], errors="coerce").to_numpy(dtype=float)
+    first = _float_array(work[metric_cols[0]])
     order = np.argsort(first if direction(metric_cols[0]) else -first)
-    work = work.iloc[order].reset_index(drop=True)
+    work = work.gather(order)
     first = first[order]
     labels = [str(value) for value in work[label_col]]
     count = len(labels)
@@ -2225,7 +2357,7 @@ def plot_checkpoint_benchmark(
         axes_style(panel, "x")
         panel.grid(False)
         panel.grid(True, axis="x", color=GRID, linewidth=0.7, zorder=0)
-        values = pd.to_numeric(work[metric], errors="coerce").to_numpy(dtype=float)
+        values = _float_array(work[metric])
         finite = np.isfinite(values)
         lower = direction(metric)
         best_index = int(np.nanargmin(values) if lower else np.nanargmax(values))
@@ -2268,14 +2400,22 @@ def plot_checkpoint_benchmark(
             rate_axis(panel, "x", values, name=metric)
             panel.set_xlabel("%", labelpad=8)
         else:
-            panel.set_xlim(0, float(np.nanmax(finite_values)) * 1.24 if finite_values.size else 1.0)
+            panel.set_xlim(
+                0, float(np.nanmax(finite_values)) * 1.24 if finite_values.size else 1.0
+            )
             panel.set_xlabel("")
-        panel_title(panel, f"{pretty(metric)} · {'lower' if lower else 'higher'} is better")
+        panel_title(
+            panel, f"{pretty(metric)} · {'lower' if lower else 'higher'} is better"
+        )
 
-    best_label = labels[int(np.nanargmin(first) if direction(metric_cols[0]) else np.nanargmax(first))]
+    best_label = labels[
+        int(np.nanargmin(first) if direction(metric_cols[0]) else np.nanargmax(first))
+    ]
     if title is None:
         verb = "is lowest on" if direction(metric_cols[0]) else "leads on"
-        title = f"{best_label} {verb} {pretty(metric_cols[0])} across {count} checkpoints"
+        title = (
+            f"{best_label} {verb} {pretty(metric_cols[0])} across {count} checkpoints"
+        )
     if subtitle is None:
         subtitle = f"{count} checkpoints · {panels} metrics · one panel per metric"
     if footnote is None:

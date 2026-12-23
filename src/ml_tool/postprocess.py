@@ -221,7 +221,9 @@ def _resolve_conformal(
     mondrian: bool,
     ordinal_contiguous: bool,
 ) -> SplitConformalClassifier | RPSOrdinalConformal | None:
-    if spec is None or isinstance(spec, (SplitConformalClassifier, RPSOrdinalConformal)):
+    if spec is None or isinstance(
+        spec, (SplitConformalClassifier, RPSOrdinalConformal)
+    ):
         return spec
     key = str(spec).lower()
     if key == "rps":

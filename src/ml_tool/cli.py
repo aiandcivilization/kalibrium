@@ -37,7 +37,7 @@ from ml_tool.commands.study import (
 
 install_toon_help_patch(
     "ml-cli",
-    "Manage one ML study end to end: scaffold the project with one folder per experiment (config, results, checkpoints, graphs), split a dataset into train/valid/test (explicit sources, random or temporal holdout by percentage), commit and diff immutable dataset and config versions, track runs and checkpoints inside the experiment, compute classification, calibration, conformal and quantile metrics from a CSV on the test split, inspect GPU kernels/backends/class parameters, run accelerated encoder inference (LoRA merge_and_unload, torchao, torch.compile, FlashAttention), read numeric results as TOON reports, render charts, and publish dataset versions and checkpoints to Hugging Face Hub. Not for training a model: that stays in the project's src/train.py or experiments/NN_*; not for generic dataframe SQL: that is excel-cli",
+    "Manage one ML study end to end: scaffold the project with one folder per experiment (config, results, checkpoints, graphs), split a dataset into leak-free train/calib/valid/test roles or walk-forward folds (explicit sources, random or temporal holdout by percentage, purge gaps, embargo, label-end purging), commit and diff immutable dataset and config versions, track runs and checkpoints inside the experiment, compute classification, calibration, conformal and quantile metrics from a CSV on the test split, inspect GPU kernels/backends/class parameters, run accelerated encoder inference (LoRA merge_and_unload, torchao, torch.compile, FlashAttention), read numeric results as TOON reports, render charts, and publish dataset versions and checkpoints to Hugging Face Hub. Not for training a model: that stays in the project's src/train.py or experiments/NN_*; not for generic dataframe SQL: that is excel-cli",
 )
 
 app = typer.Typer(
@@ -69,7 +69,16 @@ COMMAND_GROUPS: dict[str, tuple[str, list[str]]] = {
         "Experiments",
         ["experiment new", "experiment list", "experiment show"],
     ),
-    "split": ("Dataset splits", ["split show", "split make"]),
+    "split": (
+        "Dataset splits",
+        [
+            "split show",
+            "split make",
+            "split folds",
+            "split walk-forward",
+            "split audit",
+        ],
+    ),
     "migrate": ("Layout migration", ["migrate layout"]),
     "data": (
         "Dataset versions",
@@ -124,7 +133,7 @@ COMMAND_GROUPS: dict[str, tuple[str, list[str]]] = {
         ],
     ),
     "metrics": ("Metrics", ["metrics compute", "metrics compare"]),
-    "calibration": ("Calibration", ["calibrate report"]),
+    "calibration": ("Calibration", ["calibrate report", "calibrate quantile"]),
     "conformal": ("Conformal prediction", ["conformal report"]),
     "plot": (
         "Charts",
@@ -190,7 +199,8 @@ INTENT_HINTS: dict[str, str] = {
     "metrics compute": "classification metrics accuracy f1 qwk confusion proba group csv",
     "metrics compare": "paired bootstrap compare two prediction columns delta ci p-value",
     "calibrate report": "calibration ece mce brier reliability diagram overconfidence",
-    "conformal report": "prediction sets coverage interval lac aps raps quantile",
+    "calibrate quantile": "quantile isotonic recalibration pinball coverage temporal split",
+    "conformal report": "prediction sets coverage interval lac aps raps quantile cqr regression",
     "plot confusion": "confusion matrix counts recall precision normalised chart",
     "plot by-period": "metric over time month period trend confidence band chart",
     "plot reliability": "reliability diagram calibration curve confidence accuracy",

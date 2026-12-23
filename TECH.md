@@ -4,19 +4,19 @@
 
 | Layer | Technology | Version | Licence | Why this one |
 |---|---|---|---|---|
-| Language | Python | 3.13 (tool venv) | PSF-2.0 | The scientific stack below is the native Python stack; no rewrite of pandas/scikit-learn is sensible for a study manager. |
-| CLI | Typer + `cli_common.toon_help` | 0.27 / 0.3 | MIT | Fleet standard: TOON `--help`, `inspect`, dispatcher registration. Typer vendors its own Click, so no `click` dependency is declared. |
-| Output | TOON (`python-toon`, `cli_common.toon_output`) | 0.2 | MIT | Rule 1: one output format, no `--json`. JSON is storage and machine input only. |
+| Language | Python | 3.13 (tool venv) | PSF-2.0 | The scientific stack below is the native Python stack; no rewrite of Polars/scikit-learn is sensible for a study manager. |
+| CLI | Typer + `ml_tool._toon` | 0.27 / local | MIT | Self-contained TOON `--help` patch; delegates to `cli_common.toon_help` when present, otherwise works in a standalone install. Typer vendors its own Click, so no `click` dependency is declared. |
+| Output | TOON (`python-toon`, `ml_tool._toon`) | 0.2 | MIT | Rule 1: one output format, no `--json`. JSON is storage and machine input only; the helper falls back to compact JSON only when `python-toon` is absent. |
 | Store | SQLite (stdlib `sqlite3`), WAL | 3.x | Public domain | One file per project, transactional, no server, movable with the project because paths are stored relative to the root. |
-| Tables | pandas + pyarrow (parquet) | 3.1 / 26.0 | BSD-3 / Apache-2.0 | Parquet is columnar, typed and compact for the immutable dataset snapshots; CSV is the interchange format at the project edge. |
+| Tables | Polars + pyarrow (parquet) | 2.1 / 26.0 | MIT / Apache-2.0 | Parquet is columnar, typed and compact for the immutable dataset snapshots; CSV is the interchange format at the project edge. |
 | Object model | Pydantic V2 | 2.14 | MIT | Frozen, validated version/checkpoint objects; `model_dump(mode="json")` feeds TOON without a hand-written serialiser. |
 | Metrics | scikit-learn + scipy | 1.9 / 1.18 | BSD-3 | Agreement, ranking, calibration and isotonic primitives that would be a defect to re-implement. |
 | Charts | matplotlib (Agg), no seaborn | 3.11 | PSF-based | Static PNGs, no browser and no JS runtime; the chart charter in `plots.py` keeps one visual contract across every study. |
 | Config | PyYAML | 6.0 | MIT | The study config is YAML because it is read and edited by humans; snapshots are stored verbatim, so a config version is byte-identical to what produced the run. |
 | Suggestion | rapidfuzz, difflib fallback | 3.14 / stdlib | MIT / PSF | `suggest "<goal>"` must work even in a bare install; rapidfuzz is a soft dependency imported lazily. |
 | Hub | huggingface_hub (optional extra `hub`) | 2.4 | Apache-2.0 | The official client drives the same API as `hf`; it is opt-in so the core install stays lean and a lazy import names the exact enable command. |
-| Remote compute | the fleet's `colab-cli`, as a subprocess | 0.1 | MIT (fleet) | `colab-cli` already wraps Google's official `colab` binary and owns sessions, authentication, transfer and compute-unit metering. `ml-cli` sequences it; re-implementing the Colab API would duplicate a protocol we do not control. |
-| Run transport | one `.tar.gz` per run, `json` manifest + `sqlite3.backup()` | stdlib | PSF-2.0 | A single archive keeps the 500-file ceiling of recursive `colab-cli` transfers out of the picture, and the manifest is the only file to read before deciding to merge. |
+| Remote compute | the fleet's `gpu-cli --provider colab`, as a subprocess | 0.1 | MIT (fleet) | `gpu-cli` owns sessions, authentication, transfer and compute-unit metering. `ml-cli` sequences it; re-implementing the Colab API would duplicate a protocol we do not control. |
+| Run transport | one `.tar.gz` per run, `json` manifest + `sqlite3.backup()` | stdlib | PSF-2.0 | A single archive keeps the 500-file ceiling of recursive remote transfers out of the picture, and the manifest is the only file to read before deciding to merge. |
 
 ## Layer & Role
 
@@ -63,7 +63,7 @@ the CLI:
 - `remote_colab.py` — the only module that knows Colab exists. Two halves:
   the portable run bundle (`export_run` / `import_run`, usable without Colab)
   and the remote run (`remote_run`, `status`, `logs`, `pull`, `stop`), which
-  drives `colab-cli` as a subprocess and never re-implements the Colab API.
+  drives `gpu-cli --provider colab` as a subprocess and never re-implements the Colab API.
   `python -m ml_tool.remote_colab` is the entry point that runs *on* the
   runtime and answers `latest-run` / `export` against the pushed store.
 - `scaffold.py` — the project layout, including the numbered `experiments/`
@@ -95,8 +95,9 @@ Strengths:
   a pull verifies the digest and the checkpoint manifest before registering.
 - Checkpoint publication excludes optimizer/scheduler/RNG/scaler state by
   default and keeps `trainer_state.json` as provenance. `--include-resume-state`
-  is the explicit resume opt-in; `--prune-superseded` and `--squash-history` are
-  optional release-policy controls.
+  is the explicit resume opt-in. Clean releases are automatic: same-run
+  superseded folders are pruned and Hub history is squashed by default;
+  `--keep-superseded` and `--keep-history` are the explicit opt-outs.
 - One run travels as one archive: the same bundle round-trips a run between two
   project stores on the same machine, and back from a Colab runtime, with the
   full metric history, the checkpoint folders and the config version. The
@@ -149,16 +150,16 @@ Limitations:
 |---|---|
 | A project needs multi-machine concurrent writes | Move the store to PostgreSQL behind the same `Store` interface; the ontology objects do not change. |
 | Dataset versions exceed ~10× the raw data size | Add a content-defined chunk store (or Delta/Iceberg) and keep the version table as the pointer. |
-| A single CSV diff exceeds memory | Stream the keyed diff with polars/duckdb instead of pandas. |
+| A single CSV diff exceeds memory | Stream the keyed diff with Polars lazy scans or DuckDB. |
 | Charts must be interactive | Keep `plots.py` as the static export and add a thin Vega/Altair layer; do not fork the palette. |
 | Venn-Abers on >10k rows becomes a bottleneck | Replace the per-row refit with the cross-fitting formulation, or cache the isotonic knots per unique calibrated score. |
 | Another tool needs the same dataset-diff contract | Promote the diff engine to `cli_common`; a third copy is a defect. |
 | Dataset versions must be shared across machines outside the Hub | Add a second backend behind the same `hub.py` contract; the private-only guard and the artifact row stay. |
 | A dataset exceeds the Hub's per-file comfort zone | Split by version into chunked LFS files and keep the `.yaml` sidecar as the manifest; do not change the local store. |
 | Runs must move between machines without a Hub | The run bundle already does; add a `--from`/`--to` remote (S3, GCS) behind `export_run`/`import_run` instead of a second archive format. |
-| Colab gains a second provider (Kaggle, RunPod) | Keep `colab-cli` as the driver and add a provider module that exposes the same five operations (`new`, `push`, `exec`, `job`, `pull`); `remote_run` must not learn a second protocol. |
+| Colab gains a second provider (Kaggle, RunPod) | Keep `gpu-cli --provider colab` as the driver and add a provider module that exposes the same five operations (`new`, `push`, `exec`, `job`, `pull`); `remote_run` must not learn a second protocol. |
 | A bundle outgrows one transfer | Chunk it, but keep `manifest.json` as the first member: the importer must still decide before extracting everything. |
-| `python-toon` changes the array dialect | Upgrade `cli_common.toon_output` first, then the tool; never hand-write a parser in the CLI. |
+| `python-toon` changes the array dialect | Upgrade `ml_tool._toon` first, then the tool; never hand-write a parser in the CLI. |
 
 ## Techs
 

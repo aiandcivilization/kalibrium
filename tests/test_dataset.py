@@ -7,25 +7,30 @@ chronological, and k folds that cover the pool exactly once.
 
 from __future__ import annotations
 
+from datetime import date, timedelta
+
 import numpy as np
-import pandas as pd
+import polars as pl
 import pytest
 from ml_tool.dataset import Dataset, keep_groups_together_across
 from ml_tool.splits import SplitError, fold_frame
 
 
-def make_frame(rows: int = 300, groups: int = 30) -> pd.DataFrame:
+def make_frame(rows: int = 300, groups: int = 30) -> pl.DataFrame:
     """A frame with a key, a target, a date and a repeated verbatim id.
 
     Groups are contiguous in time (`index // 10`), which is what a temporal draw
     needs: a group spread over the whole timeline cannot be kept whole.
     """
     rng = np.random.default_rng(0)
-    return pd.DataFrame(
+    dates = [date(2025, 1, 1) + timedelta(days=index) for index in range(rows)]
+    return pl.DataFrame(
         {
             "experience_id": [f"E{index:05d}" for index in range(rows)],
-            "target": rng.choice(["1", "2", "3", "4"], size=rows, p=[0.1, 0.1, 0.1, 0.7]),
-            "rep_date": pd.date_range("2025-01-01", periods=rows, freq="D"),
+            "target": rng.choice(
+                ["1", "2", "3", "4"], size=rows, p=[0.1, 0.1, 0.1, 0.7]
+            ),
+            "rep_date": dates,
             "verbatim": [f"verbatim {index // 10}" for index in range(rows)],
             "feature": rng.normal(size=rows),
         }
@@ -68,13 +73,15 @@ def test_percentage_never_repeats_a_key() -> None:
     assert set(parts) == {"train", "valid", "test"}
     sizes = {role: len(frame) for role, frame in parts.items()}
     assert sum(sizes.values()) == 300
-    keys = [set(frame["experience_id"]) for frame in parts.values()]
-    assert not (keys[0] & keys[1]) and not (keys[0] & keys[2]) and not (keys[1] & keys[2])
+    keys = [set(frame["experience_id"].to_list()) for frame in parts.values()]
+    assert (
+        not (keys[0] & keys[1]) and not (keys[0] & keys[2]) and not (keys[1] & keys[2])
+    )
 
 
 def test_percentage_keeps_a_group_whole() -> None:
     parts = dataset().percentage(test_size=0.3, valid_size=0.3, seed=3, group=True)
-    groups = [set(frame["verbatim"]) for frame in parts.values()]
+    groups = [set(frame["verbatim"].to_list()) for frame in parts.values()]
     assert not (groups[0] & groups[1]) and not (groups[0] & groups[2])
     assert not (groups[1] & groups[2])
 
@@ -87,14 +94,16 @@ def test_temporal_is_chronological_and_keeps_groups_whole() -> None:
     # The test window is the end of the timeline: it starts after training ends.
     assert test_min > train_max
     # And no verbatim sits on both sides of a cut.
-    groups = [set(frame["verbatim"]) for frame in parts.values()]
+    groups = [set(frame["verbatim"].to_list()) for frame in parts.values()]
     assert not (groups[0] & groups[1]) and not (groups[0] & groups[2])
     assert not (groups[1] & groups[2])
 
 
 def test_temporal_refuses_a_group_spanning_the_whole_timeline() -> None:
     frame = make_frame()
-    frame["verbatim"] = "same"  # one group for every row: no cut can separate it
+    frame = frame.with_columns(
+        pl.lit("same").alias("verbatim")
+    )  # one group for every row: no cut can separate it
     with pytest.raises(SplitError, match="whole timeline"):
         Dataset(frame=frame, time="rep_date", group="verbatim").temporal()
 
@@ -103,8 +112,8 @@ def test_kfold_covers_every_row_once_and_never_leaks() -> None:
     frames = fold_frame(make_frame(), n_splits=5, seed=11, key_col="experience_id")
     seen: set[str] = set()
     for fold in frames:
-        valid = set(fold["valid"]["experience_id"])
-        train = set(fold["train"]["experience_id"])
+        valid = set(fold["valid"]["experience_id"].to_list())
+        train = set(fold["train"]["experience_id"].to_list())
         assert not (valid & train)
         assert (valid & seen) == set()
         seen |= valid
@@ -116,15 +125,25 @@ def test_kfold_with_groups_never_splits_a_verbatim() -> None:
         make_frame(), n_splits=5, seed=5, group_col="verbatim", key_col="experience_id"
     )
     for fold in folds:
-        assert not (set(fold["train"]["verbatim"]) & set(fold["valid"]["verbatim"]))
+        assert not (
+            set(fold["train"]["verbatim"].to_list())
+            & set(fold["valid"]["verbatim"].to_list())
+        )
 
 
 def test_kfold_stratifies_when_asked() -> None:
     frame = make_frame(rows=400)
     folds = fold_frame(frame, n_splits=4, seed=2, stratify="target")
-    population = frame["target"].value_counts(normalize=True)
+    population = {
+        row["target"]: row["count"] / frame.height
+        for row in frame["target"].value_counts().iter_rows(named=True)
+    }
     for fold in folds:
-        share = fold["valid"]["target"].value_counts(normalize=True)
+        valid = fold["valid"]["target"]
+        share = {
+            row["target"]: row["count"] / valid.len()
+            for row in valid.value_counts().iter_rows(named=True)
+        }
         for label, expected in population.items():
             assert abs(share.get(label, 0.0) - expected) < 0.06
 
@@ -137,10 +156,10 @@ def test_dataset_kfold_returns_folds_with_sizes() -> None:
 
 def test_group_move_keeps_the_key_disjoint() -> None:
     parts = {
-        "train": pd.DataFrame({"k": ["a", "b"], "g": ["x", "y"]}),
-        "valid": pd.DataFrame({"k": ["c"], "g": ["x"]}),
-        "test": pd.DataFrame({"k": ["d"], "g": ["z"]}),
+        "train": pl.DataFrame({"k": ["a", "b"], "g": ["x", "y"]}),
+        "valid": pl.DataFrame({"k": ["c"], "g": ["x"]}),
+        "test": pl.DataFrame({"k": ["d"], "g": ["z"]}),
     }
     moved = keep_groups_together_across(parts, "g", "k")
-    assert not (set(moved["train"]["g"]) & set(moved["valid"]["g"]))
-    assert "a" in set(moved["valid"]["k"])
+    assert not (set(moved["train"]["g"].to_list()) & set(moved["valid"]["g"].to_list()))
+    assert "a" in set(moved["valid"]["k"].to_list())

@@ -32,7 +32,6 @@ The gap is always signed so that a positive value means "validation is worse
 than training", whatever the metric direction.
 """
 
-# ruff: noqa: N803
 from __future__ import annotations
 
 import time
@@ -40,7 +39,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import numpy as np
-import pandas as pd
+import polars as pl
 from ml_tool.early_stopping import catboost_early_stopping_params
 
 Curve = Sequence[float] | Sequence[tuple[int, float]]
@@ -239,10 +238,16 @@ def overfitting_report(
 
     sign = 1.0 if metric_mode == "min" else -1.0
     gap = (valid_values - train_values) * sign
-    best_index = int(np.argmin(valid_values) if metric_mode == "min" else np.argmax(valid_values))
+    best_index = int(
+        np.argmin(valid_values) if metric_mode == "min" else np.argmax(valid_values)
+    )
 
     window = max(3, min(train_values.size, train_values.size // 4))
-    slope = float(np.polyfit(train_steps[-window:], gap[-window:], 1)[0]) if window >= 3 else 0.0
+    slope = (
+        float(np.polyfit(train_steps[-window:], gap[-window:], 1)[0])
+        if window >= 3
+        else 0.0
+    )
     gap_change = float(gap[-1] - gap[-window])
     tolerance_abs = 1e-9 * max(float(np.max(np.abs(gap))), 1.0)
     if slope > tolerance_abs:
@@ -375,7 +380,7 @@ def catboost_curves(model: Any) -> dict[str, list[tuple[int, float]]]:
 # ---------------------------------------------------------------------------
 def cross_validate(
     model_factory: Callable[[], Any] | Any,
-    X: pd.DataFrame | np.ndarray,
+    X: pl.DataFrame | np.ndarray,
     y: Sequence[Any] | np.ndarray,
     cv: str = "stratified",
     n_splits: int = 5,
@@ -384,7 +389,7 @@ def cross_validate(
     metric_fns: Mapping[str, MetricFn] | None = None,
     gap: int = 0,
     seed: int = 42,
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """Fit one fresh model per fold and return per-fold scores plus mean/std.
 
     Args:
@@ -415,8 +420,12 @@ def cross_validate(
         estimator = _clone(model_factory)
         kwargs = _fit_kwargs(fit_params, fold)
         started = time.perf_counter()
-        estimator.fit(_slice(frame, train_index), values[train_index], **kwargs)
-        predictions = np.asarray(estimator.predict(_slice(frame, valid_index)))
+        estimator.fit(
+            _slice(frame, train_index).to_numpy(), values[train_index], **kwargs
+        )
+        predictions = np.asarray(
+            estimator.predict(_slice(frame, valid_index).to_numpy())
+        )
         elapsed = time.perf_counter() - started
 
         if metric_fns:
@@ -427,7 +436,9 @@ def cross_validate(
         else:
             scores = {
                 "score": float(
-                    estimator.score(_slice(frame, valid_index), values[valid_index])
+                    estimator.score(
+                        _slice(frame, valid_index).to_numpy(), values[valid_index]
+                    )
                 )
             }
         rows.append(
@@ -440,13 +451,13 @@ def cross_validate(
             }
         )
 
-    results = pd.DataFrame(rows)
+    results = pl.DataFrame(rows)
     return _with_summary(results)
 
 
 def learning_curve_data(
     model_factory: Callable[[], Any] | Any,
-    X: pd.DataFrame | np.ndarray,
+    X: pl.DataFrame | np.ndarray,
     y: Sequence[Any] | np.ndarray,
     train_sizes: Sequence[int | float],
     cv: str = "stratified",
@@ -454,7 +465,7 @@ def learning_curve_data(
     groups: Sequence[Any] | None = None,
     gap: int = 0,
     seed: int = 42,
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """Score train and validation at several training-set sizes.
 
     ``train_sizes`` accepts absolute row counts and fractions in ``(0, 1]``.
@@ -472,13 +483,15 @@ def learning_curve_data(
     for fold, (train_index, valid_index) in enumerate(splits):
         total = len(train_index)
         for requested in train_sizes:
-            fractional = isinstance(requested, (float, np.floating)) and requested <= 1.0
+            fractional = (
+                isinstance(requested, (float, np.floating)) and requested <= 1.0
+            )
             size = round(float(requested) * total) if fractional else int(requested)
             size = min(max(size, 2), total)
             subset = train_index[:size]
             estimator = _clone(model_factory)
             started = time.perf_counter()
-            estimator.fit(_slice(frame, subset), values[subset])
+            estimator.fit(_slice(frame, subset).to_numpy(), values[subset])
             elapsed = time.perf_counter() - started
             rows.append(
                 {
@@ -487,23 +500,27 @@ def learning_curve_data(
                     "fold": fold,
                     "n_train": int(size),
                     "train_score": float(
-                        estimator.score(_slice(frame, subset), values[subset])
+                        estimator.score(
+                            _slice(frame, subset).to_numpy(), values[subset]
+                        )
                     ),
                     "valid_score": float(
-                        estimator.score(_slice(frame, valid_index), values[valid_index])
+                        estimator.score(
+                            _slice(frame, valid_index).to_numpy(), values[valid_index]
+                        )
                     ),
                     "fit_seconds": float(elapsed),
                 }
             )
-    return pd.DataFrame(rows).sort_values(["train_size", "fold"]).reset_index(drop=True)
+    return pl.DataFrame(rows).sort(["train_size", "fold"])
 
 
 # ---------------------------------------------------------------------------
 # drift and leakage
 # ---------------------------------------------------------------------------
 def adversarial_validation(
-    train_df: pd.DataFrame,
-    test_df: pd.DataFrame,
+    train_df: pl.DataFrame,
+    test_df: pl.DataFrame,
     cat_features: Sequence[str] | None = None,
     text_features: Sequence[str] | None = None,
     seed: int = 42,
@@ -536,28 +553,29 @@ def adversarial_validation(
     from sklearn.metrics import roc_auc_score
     from sklearn.model_selection import StratifiedKFold
 
-    if train_df.empty or test_df.empty:
+    if train_df.is_empty() or test_df.is_empty():
         raise ValueError("train_df and test_df must be non-empty")
-    if len(train_df) < 3 or len(test_df) < 3:
+    if train_df.height < 3 or test_df.height < 3:
         raise ValueError("adversarial validation needs at least 3 rows per table")
     if not set(train_df.columns) & set(test_df.columns):
         raise ValueError("train_df and test_df share no column")
 
     columns = [column for column in train_df.columns if column in test_df.columns]
-    train = train_df[columns].copy()
-    test = test_df[columns].copy()
-    cat_columns = list(cat_features) if cat_features is not None else [
-        column
-        for column in columns
-        if not pd.api.types.is_numeric_dtype(train[column])
-    ]
+    train = train_df.select(columns)
+    test = test_df.select(columns)
+    cat_columns = (
+        list(cat_features)
+        if cat_features is not None
+        else [column for column in columns if not train.schema[column].is_numeric()]
+    )
     text_columns = list(text_features or [])
     for column in text_columns:
         if column not in columns:
             raise ValueError(f"text feature not found: {column}")
 
     matrix = _encode_adversarial(train, test, cat_columns, text_columns)
-    labels = np.concatenate([np.zeros(len(train)), np.ones(len(test))])
+    matrix_np = matrix.to_numpy()
+    labels = np.concatenate([np.zeros(train.height), np.ones(test.height)])
     model = HistGradientBoostingClassifier(
         max_iter=150,
         learning_rate=0.08,
@@ -566,10 +584,10 @@ def adversarial_validation(
         random_state=seed,
     )
 
-    folds = 4 if min(len(train), len(test)) >= 4 * 20 else 3
+    folds = 4 if min(train.height, test.height) >= 4 * 20 else 3
     predictions = np.full(labels.size, np.nan)
     splitter = StratifiedKFold(n_splits=folds, shuffle=True, random_state=seed)
-    for train_index, valid_index in splitter.split(matrix, labels):
+    for train_index, valid_index in splitter.split(matrix_np, labels):
         fold_model = HistGradientBoostingClassifier(
             max_iter=150,
             learning_rate=0.08,
@@ -577,17 +595,21 @@ def adversarial_validation(
             l2_regularization=1.0,
             random_state=seed,
         )
-        fold_model.fit(matrix.iloc[train_index], labels[train_index])
-        predictions[valid_index] = fold_model.predict_proba(matrix.iloc[valid_index])[:, 1]
+        fold_model.fit(matrix_np[train_index], labels[train_index])
+        predictions[valid_index] = fold_model.predict_proba(matrix_np[valid_index])[
+            :, 1
+        ]
     auc = float(roc_auc_score(labels, predictions))
 
-    model.fit(matrix, labels)
-    sample_size = min(len(matrix), 4000)
-    if sample_size < len(matrix):
-        sampled = np.random.default_rng(seed).choice(len(matrix), sample_size, replace=False)
+    model.fit(matrix_np, labels)
+    sample_size = min(matrix.height, 4000)
+    if sample_size < matrix.height:
+        sampled = np.random.default_rng(seed).choice(
+            matrix.height, sample_size, replace=False
+        )
         importance = permutation_importance(
             model,
-            matrix.iloc[sampled],
+            matrix_np[sampled],
             labels[sampled],
             scoring="roc_auc",
             n_repeats=3,
@@ -597,7 +619,7 @@ def adversarial_validation(
     else:
         importance = permutation_importance(
             model,
-            matrix,
+            matrix_np,
             labels,
             scoring="roc_auc",
             n_repeats=3,
@@ -605,7 +627,7 @@ def adversarial_validation(
         )
         importances = importance.importances_mean
 
-    drift = _column_drift(matrix, len(train))
+    drift = _column_drift(matrix, train.height)
     features = [
         {
             "feature": name,
@@ -629,18 +651,18 @@ def adversarial_validation(
         "auc": auc,
         "top_features": features[:top],
         "verdict": verdict,
-        "n_train": len(train),
-        "n_test": len(test),
-        "n_features": int(matrix.shape[1]),
+        "n_train": train.height,
+        "n_test": test.height,
+        "n_features": int(matrix.width),
         "text_features_summarised": text_columns,
     }
 
 
 def leakage_scan(
-    X: pd.DataFrame,
+    X: pl.DataFrame,
     y: Sequence[Any] | np.ndarray,
     top: int = 10,
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """Rank features by how well they predict the target on their own.
 
     Mutual information is normalised by the entropy of the target (or of the
@@ -660,28 +682,37 @@ def leakage_scan(
         DataFrame with ``feature``, ``kind``, ``n_unique``, ``missing_pct``,
         ``score``, ``abs_corr``, ``flag`` and ``note``, most suspicious first.
     """
-    if X.empty:
+    if X.is_empty():
         raise ValueError("X is empty")
     values = np.asarray(y).ravel()
-    if len(values) != len(X):
-        raise ValueError(f"X has {len(X)} rows but y has {values.size}")
+    if len(values) != X.height:
+        raise ValueError(f"X has {X.height} rows but y has {values.size}")
     classification = _is_classification(values)
     target, target_entropy = _target_codes(values, classification)
-    corr_target: Any = pd.Categorical(values).codes if classification else values
+    corr_target: Any = _sorted_codes(pl.Series(values)) if classification else values
     rows: list[dict[str, Any]] = []
 
     for column in X.columns:
         series = X[column]
         kind, encoded, discrete = _encode_feature(series)
         if kind == "constant":
-            rows.append(_leak_row(column, kind, series, 0.0, np.nan, "constant",
-                                  "single value, carries no signal"))
+            rows.append(
+                _leak_row(
+                    column,
+                    kind,
+                    series,
+                    0.0,
+                    np.nan,
+                    "constant",
+                    "single value, carries no signal",
+                )
+            )
             continue
         score = _mutual_information(encoded, target, discrete, target_entropy)
         abs_corr = _abs_correlation(encoded, corr_target)
 
         flag, note = "", ""
-        unique_ratio = float(series.nunique(dropna=True)) / max(len(series), 1)
+        unique_ratio = float(_n_unique_non_missing(series)) / max(series.len(), 1)
         if kind == "datetime" or _date_like_name(column):
             flag = "datetime"
             note = "raw timestamp: encodes the period, not a causal driver"
@@ -697,10 +728,10 @@ def leakage_scan(
 
         rows.append(_leak_row(column, kind, series, score, abs_corr, flag, note))
 
-    frame = pd.DataFrame(rows)
-    frame["_flagged"] = (frame["flag"] != "").astype(int)
-    frame = frame.sort_values(["_flagged", "score"], ascending=False).drop(columns="_flagged")
-    return frame.head(top).reset_index(drop=True)
+    frame = pl.DataFrame(rows)
+    frame = frame.with_columns((pl.col("flag") != "").cast(pl.Int64).alias("_flagged"))
+    frame = frame.sort(["_flagged", "score"], descending=True).drop("_flagged")
+    return frame.head(top)
 
 
 # ---------------------------------------------------------------------------
@@ -720,17 +751,17 @@ def _curve(curve: Curve) -> tuple[np.ndarray, np.ndarray, bool]:
 
 
 def _as_inputs(
-    X: pd.DataFrame | np.ndarray, y: Sequence[Any] | np.ndarray
-) -> tuple[pd.DataFrame, np.ndarray]:
+    X: pl.DataFrame | np.ndarray, y: Sequence[Any] | np.ndarray
+) -> tuple[pl.DataFrame, np.ndarray]:
     values = np.asarray(y).ravel()
-    frame = X if isinstance(X, pd.DataFrame) else pd.DataFrame(np.asarray(X))
-    if len(frame) != values.size:
-        raise ValueError(f"X has {len(frame)} rows but y has {values.size}")
+    frame = X if isinstance(X, pl.DataFrame) else pl.DataFrame(np.asarray(X))
+    if frame.height != values.size:
+        raise ValueError(f"X has {frame.height} rows but y has {values.size}")
     return frame, values
 
 
-def _slice(frame: pd.DataFrame, index: np.ndarray) -> pd.DataFrame:
-    return frame.iloc[index]
+def _slice(frame: pl.DataFrame, index: np.ndarray) -> pl.DataFrame:
+    return frame[index]
 
 
 def _clone(model_factory: Callable[[], Any] | Any) -> Any:
@@ -793,24 +824,28 @@ def _make_splits(
     return list(splitter.split(np.zeros(y.size), y))
 
 
-def _with_summary(results: pd.DataFrame) -> pd.DataFrame:
+def _with_summary(results: pl.DataFrame) -> pl.DataFrame:
     numeric = [
         column
         for column in results.columns
-        if column != "fold" and pd.api.types.is_numeric_dtype(results[column])
+        if column != "fold" and results.schema[column].is_numeric()
     ]
     summary: list[dict[str, Any]] = []
     for name, function in (("mean", np.mean), ("std", lambda v: np.std(v, ddof=1))):
         row: dict[str, Any] = {"fold": name}
         for column in numeric:
-            row[column] = float(function(results[column].to_numpy(dtype=float)))
+            row[column] = float(
+                function(np.asarray(results[column].to_numpy(), dtype=float))
+            )
         summary.append(row)
-    combined = pd.concat([results, pd.DataFrame(summary)], ignore_index=True)
+    combined = pl.concat([results, pl.DataFrame(summary)], how="diagonal_relaxed")
     for column in ("n_train", "n_valid"):
         if column in combined.columns:
-            values = combined[column].dropna().to_numpy(dtype=float)
+            values = np.asarray(combined[column].drop_nulls().to_numpy(), dtype=float)
             if values.size and np.allclose(values, np.round(values)):
-                combined[column] = combined[column].astype("Int64")
+                combined = combined.with_columns(
+                    pl.col(column).cast(pl.Int64).alias(column)
+                )
     return combined
 
 
@@ -825,67 +860,136 @@ def _severity_rank(verdict: str) -> int:
     return {"ok": 0, "watch": 1, "overfit": 2}.get(verdict, 0)
 
 
-def _is_identifier(series: pd.Series, kind: str, unique_ratio: float) -> bool:
+def _sorted_codes(series: pl.Series) -> np.ndarray:
+    """Sorted 0-based category codes with -1 for missing values."""
+    if series.len() == 0:
+        return np.empty(0, dtype=np.int64)
+    work = series
+    if work.dtype.is_float():
+        work = work.fill_nan(None)
+    ranks = work.rank("dense").fill_null(0).to_numpy().astype(np.int64)
+    return ranks - 1
+
+
+def _non_missing(series: pl.Series) -> pl.Series:
+    """Drop nulls and float NaNs before counting or profiling."""
+    clean = series.drop_nulls()
+    if clean.dtype.is_float():
+        clean = clean.filter(~clean.is_nan())
+    return clean
+
+
+def _n_unique_non_missing(series: pl.Series) -> int:
+    """Count distinct non-missing values."""
+    return int(_non_missing(series).n_unique())
+
+
+def _missing_count(series: pl.Series) -> int:
+    """Count nulls and float NaNs."""
+    missing = int(series.null_count())
+    if series.dtype.is_float():
+        missing += int(series.is_nan().fill_null(False).sum())
+    return missing
+
+
+def _is_identifier(series: pl.Series, kind: str, unique_ratio: float) -> bool:
     """A near-unique key, not a continuous measurement."""
-    if unique_ratio <= 0.99 or series.nunique(dropna=True) <= 10:
+    if unique_ratio <= 0.99 or _n_unique_non_missing(series) <= 10:
         return False
     if kind == "categorical":
         return True
-    return bool(
-        pd.api.types.is_integer_dtype(series)
-        or pd.api.types.is_object_dtype(series)
-        or pd.api.types.is_string_dtype(series)
-    )
+    dtype = series.dtype
+    return bool(dtype.is_integer() or dtype == pl.String or dtype == pl.Categorical)
 
 
 def _encode_adversarial(
-    train: pd.DataFrame,
-    test: pd.DataFrame,
+    train: pl.DataFrame,
+    test: pl.DataFrame,
     cat_features: Sequence[str],
     text_features: Sequence[str],
-) -> pd.DataFrame:
-    combined = pd.concat(
-        [train.assign(_is_test=0), test.assign(_is_test=1)], ignore_index=True
+) -> pl.DataFrame:
+    combined = pl.concat(
+        [
+            train.with_columns(pl.lit(0).alias("_is_test")),
+            test.with_columns(pl.lit(1).alias("_is_test")),
+        ],
+        how="diagonal_relaxed",
     )
-    pieces: dict[str, pd.Series] = {}
+    pieces: dict[str, pl.Series] = {}
     dropped = set(text_features) | set(cat_features)
 
     for column in text_features:
-        text = combined[column].astype("string").fillna("")
-        pieces[f"{column}__len"] = text.str.len().astype(float)
-        pieces[f"{column}__words"] = text.str.split().str.len().fillna(0).astype(float)
+        text = combined[column].cast(pl.String).fill_null("")
+        values = text.to_list()
+        length_name = f"{column}__len"
+        words_name = f"{column}__words"
+        pieces[length_name] = pl.Series(
+            length_name,
+            [float(len(value)) for value in values],
+            dtype=pl.Float64,
+        )
+        pieces[words_name] = pl.Series(
+            words_name,
+            [float(len(value.split())) for value in values],
+            dtype=pl.Float64,
+        )
 
     for column in cat_features:
         if column in text_features:
             continue
-        values = combined[column].astype("string").fillna("<missing>")
-        if values.nunique() <= 12:
-            dummies = pd.get_dummies(values, prefix=column, dtype=float)
-            for name in dummies.columns:
-                pieces[str(name)] = dummies[name]
+        values = combined[column].cast(pl.String).fill_null("<missing>")
+        categories = values.drop_nulls().unique().sort().to_list()
+        if len(categories) <= 12:
+            for category in categories:
+                name = f"{column}_{category}"
+                pieces[name] = (values == category).cast(pl.Float64).alias(name)
         else:
-            pieces[column] = values.astype("category").cat.codes.astype(float)
+            pieces[column] = pl.Series(
+                column,
+                _sorted_codes(values).astype(float),
+                dtype=pl.Float64,
+            )
 
     for column in combined.columns:
         if column in dropped or column == "_is_test":
             continue
-        numeric = pd.to_numeric(combined[column], errors="coerce")
-        if numeric.notna().any():
-            pieces[column] = numeric.astype(float)
+        series = combined[column]
+        numeric = _to_numeric_coerced(series)
+        numeric_values = numeric.to_numpy()
+        if numeric_values.size and np.any(~np.isnan(numeric_values)):
+            pieces[column] = numeric.alias(column)
         else:
-            pieces[column] = combined[column].astype("category").cat.codes.astype(float)
+            pieces[column] = pl.Series(
+                column,
+                _sorted_codes(series).astype(float),
+                dtype=pl.Float64,
+            )
 
-    return pd.DataFrame(pieces, index=combined.index)
+    return pl.DataFrame(pieces)
 
 
-def _column_drift(matrix: pd.DataFrame, half: int) -> dict[str, float]:
+def _to_numeric_coerced(series: pl.Series) -> pl.Series:
+    """Coerce a column to Float64 with unparseable values as NaN."""
+    dtype = series.dtype
+    if dtype.is_numeric() or dtype == pl.Boolean:
+        return series.cast(pl.Float64).fill_null(float("nan"))
+    if dtype.is_temporal():
+        return series.to_physical().cast(pl.Float64).fill_null(float("nan"))
+    if dtype == pl.String or dtype == pl.Categorical or isinstance(dtype, pl.Enum):
+        parsed = series.cast(pl.String).str.strip_chars().cast(pl.Float64, strict=False)
+        return parsed.fill_null(float("nan"))
+    return pl.Series(series.name, [float("nan")] * series.len(), dtype=pl.Float64)
+
+
+def _column_drift(matrix: pl.DataFrame, half: int) -> dict[str, float]:
     """Kolmogorov-Smirnov distance on encoded columns (0 = identical)."""
     from scipy.stats import ks_2samp
 
     drift: dict[str, float] = {}
     for column in matrix.columns:
-        left = matrix[column].to_numpy(dtype=float)[:half]
-        right = matrix[column].to_numpy(dtype=float)[half:]
+        encoded = np.asarray(matrix[column].to_numpy(), dtype=float)
+        left = encoded[:half]
+        right = encoded[half:]
         left = left[np.isfinite(left)]
         right = right[np.isfinite(right)]
         if left.size < 2 or right.size < 2:
@@ -895,18 +999,22 @@ def _column_drift(matrix: pd.DataFrame, half: int) -> dict[str, float]:
     return drift
 
 
-def _target_codes(
-    y: np.ndarray, classification: bool
-) -> tuple[np.ndarray, float]:
+def _target_codes(y: np.ndarray, classification: bool) -> tuple[np.ndarray, float]:
     if classification:
-        codes = pd.Categorical(y).codes
+        codes = _sorted_codes(pl.Series(y))
     else:
         numeric = np.asarray(y, dtype=float)
         edges = np.unique(np.quantile(numeric, np.linspace(0.0, 1.0, 11)))
-        codes = np.digitize(numeric, edges[1:-1]) if edges.size > 2 else np.zeros_like(numeric, dtype=int)
+        codes = (
+            np.digitize(numeric, edges[1:-1])
+            if edges.size > 2
+            else np.zeros_like(numeric, dtype=int)
+        )
     _, counts = np.unique(codes, return_counts=True)
     probabilities = counts / counts.sum()
-    entropy = float(-np.sum(probabilities * np.log(np.clip(probabilities, 1e-300, None))))
+    entropy = float(
+        -np.sum(probabilities * np.log(np.clip(probabilities, 1e-300, None)))
+    )
     return np.asarray(codes), max(entropy, 1e-12)
 
 
@@ -926,16 +1034,18 @@ def _mutual_information(
     return float(np.clip(score[0] / entropy, 0.0, 1.0))
 
 
-def _encode_feature(series: pd.Series) -> tuple[str, np.ndarray, bool]:
-    if series.nunique(dropna=True) <= 1:
-        return "constant", np.zeros(len(series)), True
-    if pd.api.types.is_datetime64_any_dtype(series):
-        values = series.astype("int64").to_numpy(dtype=float)
+def _encode_feature(series: pl.Series) -> tuple[str, np.ndarray, bool]:
+    if _n_unique_non_missing(series) <= 1:
+        return "constant", np.zeros(series.len()), True
+    if series.dtype.is_temporal():
+        values = np.asarray(
+            series.to_physical().cast(pl.Float64).to_numpy(), dtype=float
+        )
         return "datetime", _fill_median(values), False
-    if pd.api.types.is_numeric_dtype(series):
-        values = series.to_numpy(dtype=float)
+    if series.dtype.is_numeric() or series.dtype == pl.Boolean:
+        values = np.asarray(series.cast(pl.Float64).to_numpy(), dtype=float)
         return "numeric", _fill_median(values), False
-    codes = pd.Categorical(series.astype("string").fillna("<missing>")).codes.astype(float)
+    codes = _sorted_codes(series.cast(pl.String).fill_null("<missing>")).astype(float)
     return "categorical", codes, True
 
 
@@ -968,7 +1078,7 @@ def _date_like_name(name: str) -> bool:
 def _leak_row(
     feature: str,
     kind: str,
-    series: pd.Series,
+    series: pl.Series,
     score: float,
     abs_corr: float,
     flag: str,
@@ -977,8 +1087,8 @@ def _leak_row(
     return {
         "feature": str(feature),
         "kind": kind,
-        "n_unique": int(series.nunique(dropna=True)),
-        "missing_pct": float(series.isna().mean() * 100.0),
+        "n_unique": _n_unique_non_missing(series),
+        "missing_pct": float(_missing_count(series) / max(series.len(), 1) * 100.0),
         "score": float(score),
         "abs_corr": float(abs_corr),
         "flag": flag,

@@ -16,7 +16,7 @@ from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import pandas as pd
+import polars as pl
 from matplotlib.patches import Patch
 from ml_tool import plot_style as st
 from ml_tool.plot_style import (
@@ -108,7 +108,9 @@ def _check_matrix(cm: Any, labels: Sequence[str]) -> np.ndarray:
 
 def _normalise(matrix: np.ndarray, mode: str) -> np.ndarray:
     denominator = matrix.sum(axis=1 if mode == "true" else 0, keepdims=True)
-    return np.divide(matrix, denominator, out=np.zeros_like(matrix), where=denominator > 0)
+    return np.divide(
+        matrix, denominator, out=np.zeros_like(matrix), where=denominator > 0
+    )
 
 
 def _draw_confusion(
@@ -122,7 +124,11 @@ def _draw_confusion(
 ) -> None:
     count = matrix.shape[0]
     normalised = mode != "counts"
-    vmax = 1.0 if normalised else (float(matrix.max()) if matrix.size and matrix.max() > 0 else 1.0)
+    vmax = (
+        1.0
+        if normalised
+        else (float(matrix.max()) if matrix.size and matrix.max() > 0 else 1.0)
+    )
     grid = np.arange(count + 1)
     ax.pcolormesh(
         grid,
@@ -146,7 +152,10 @@ def _draw_confusion(
     ax.set_xticklabels([str(label) for label in labels])
     ax.set_yticklabels([str(label) for label in labels] if show_y else [])
     rotate_labels_if_needed(
-        ax, [str(label) for label in labels], threshold=8, fontsize=st.preset_size("note")
+        ax,
+        [str(label) for label in labels],
+        threshold=8,
+        fontsize=st.preset_size("note"),
     )
     ax.tick_params(
         axis="both", colors=TEXT_SECONDARY, labelsize=st.preset_size("note"), length=0
@@ -157,7 +166,15 @@ def _draw_confusion(
             if normalised:
                 text = "0%" if value < 0.005 else percent(value, 0)
                 colour = readable_on(BLUE_RAMP(min(max(value, 0.0) / vmax, 1.0)))
-                _num(ax, col + 0.5, row + 0.5, text, color=colour, ha="center", tier="note")
+                _num(
+                    ax,
+                    col + 0.5,
+                    row + 0.5,
+                    text,
+                    color=colour,
+                    ha="center",
+                    tier="note",
+                )
                 continue
             if value <= 0:
                 continue
@@ -236,7 +253,9 @@ def plot_confusion_triple(
     )
     for index, (data, name) in enumerate(panels):
         panel = axes[0, index]
-        mode = "counts" if name == "Counts" else ("true" if name == "Recall" else "pred")
+        mode = (
+            "counts" if name == "Counts" else ("true" if name == "Recall" else "pred")
+        )
         _draw_confusion(
             panel,
             data,
@@ -311,7 +330,9 @@ def plot_imbalance(
     if highlight is not None and str(highlight) in labels:
         focus_indices = {labels.index(str(highlight))}
     else:
-        focus_indices = {index for index, label in enumerate(labels) if label in minority}
+        focus_indices = {
+            index for index, label in enumerate(labels) if label in minority
+        }
         if not focus_indices:
             focus_indices = {int(np.argmin(values))}
 
@@ -418,11 +439,15 @@ def _recommendation_hint(fields: Mapping[str, Any]) -> str:
         from ml_tool.imbalance import diagnose_imbalance, recommend_strategy
 
         counts = fields.get("counts", {})
-        expanded = np.repeat(np.arange(len(counts)), np.asarray(list(counts.values()), dtype=int))
+        expanded = np.repeat(
+            np.arange(len(counts)), np.asarray(list(counts.values()), dtype=int)
+        )
         report = diagnose_imbalance(expanded)
         moves = recommend_strategy(report, max(int(expanded.size), 1))[:3]
         names = " → ".join(rec.name.lower() for rec in moves)
-        return f"First moves: {names} · resample inside each fold, never before splitting"
+        return (
+            f"First moves: {names} · resample inside each fold, never before splitting"
+        )
     except Exception:
         fallback = {
             "none": "No remedy needed beyond a stratified split",
@@ -461,7 +486,10 @@ def plot_class_weights(
         for mapping in weights_by_method.values()
     ]
     matrix = np.asarray(
-        [[float(mapping.get(label, np.nan)) for label in labels] for mapping in normalised]
+        [
+            [float(mapping.get(label, np.nan)) for label in labels]
+            for mapping in normalised
+        ]
     )
     if not np.isfinite(matrix).all():
         raise ValueError("every method must provide a weight for every label")
@@ -471,7 +499,11 @@ def plot_class_weights(
         focus_index = [str(method) for method in methods].index(str(highlight))
     else:
         focus_index = int(np.unravel_index(int(np.nanargmax(matrix)), matrix.shape)[0])
-    colours = categorical_colors(len(methods)) if palette == "categorical" else accent_colors(len(methods), focus_index)
+    colours = (
+        categorical_colors(len(methods))
+        if palette == "categorical"
+        else accent_colors(len(methods), focus_index)
+    )
 
     fig, ax, _own = setup(
         None,
@@ -507,7 +539,9 @@ def plot_class_weights(
                     ha="center",
                     va="bottom",
                 )
-    ax.axhline(1.0, color=TEXT_SECONDARY, linewidth=1.1, linestyle=(0, (4, 3)), zorder=4)
+    ax.axhline(
+        1.0, color=TEXT_SECONDARY, linewidth=1.1, linestyle=(0, (4, 3)), zorder=4
+    )
     ax.set_xticks(positions)
     ax.set_xticklabels(labels)
     rotate_labels_if_needed(ax, labels)
@@ -608,7 +642,10 @@ def plot_overfitting(
     ax.plot(valid_steps, valid_values, color=ACCENT, linewidth=2.2, zorder=5)
     direct_labels(
         ax,
-        [(float(train_steps[-1]), float(train_values[-1])), (float(valid_steps[-1]), float(valid_values[-1]))],
+        [
+            (float(train_steps[-1]), float(train_values[-1])),
+            (float(valid_steps[-1]), float(valid_values[-1])),
+        ],
         ["Train", "Validation"],
         colors=[TEXT_SECONDARY, TEXT_PRIMARY],
     )
@@ -675,22 +712,24 @@ def plot_overfitting(
             f"{_value_text(report['final_valid'], rate, 2)}"
         )
     if footnote is None:
-        footnote = "Grey: training · accent: validation · shaded band only when the gap widens"
+        footnote = (
+            "Grey: training · accent: validation · shaded band only when the gap widens"
+        )
     frame(fig, title, subtitle, footnote)
     apply_annotations(ax, annotations)
     return fig
 
 
-def _metric_columns(frame: pd.DataFrame) -> list[str]:
+def _metric_columns(frame: pl.DataFrame) -> list[str]:
     return [
         column
         for column in frame.columns
-        if column not in _EXCLUDED_COLUMNS and pd.api.types.is_numeric_dtype(frame[column])
+        if column not in _EXCLUDED_COLUMNS and frame[column].dtype.is_numeric()
     ]
 
 
 def plot_cv_folds(
-    df: pd.DataFrame,
+    df: pl.DataFrame,
     *,
     title: str | None = None,
     subtitle: str | None = None,
@@ -704,18 +743,28 @@ def plot_cv_folds(
     that is the whole message; dots on a focused axis keep the variation
     visible, and the note says the axis is focused.
     """
-    if df.empty:
+    if df.is_empty():
         raise ValueError("df is empty")
-    work = df.copy()
+    work = df.clone()
     if {"fold", "metric", "value"}.issubset(work.columns):
-        work = work.pivot_table(index="fold", columns="metric", values="value", aggfunc="mean")
-        work = work.reset_index()
+        pivot = work.pivot(
+            index="fold",
+            on="metric",
+            values="value",
+            aggregate_function="mean",
+        )
+        metric_columns = sorted(column for column in pivot.columns if column != "fold")
+        work = pivot.select(["fold", *metric_columns])
     if "fold" not in work.columns:
         raise ValueError("df needs a 'fold' column")
-    numeric_folds = pd.to_numeric(work["fold"], errors="coerce")
-    folds = work.loc[numeric_folds.notna()].copy()
-    folds["fold"] = numeric_folds[numeric_folds.notna()].astype(int).to_numpy()
-    folds = folds.sort_values("fold")
+    numeric_folds = work["fold"].cast(pl.Float64, strict=False)
+    valid_folds = numeric_folds.is_not_null() & numeric_folds.is_not_nan().fill_null(
+        False
+    )
+    folds = work.filter(valid_folds).with_columns(
+        numeric_folds.filter(valid_folds).cast(pl.Int64).alias("fold")
+    )
+    folds = folds.sort("fold")
     metrics = _metric_columns(folds)
     if not metrics:
         raise ValueError("no numeric metric column found")
@@ -739,7 +788,7 @@ def plot_cv_folds(
     for index, metric in enumerate(metrics):
         panel = flat[index]
         axes_style(panel, "y")
-        values = folds[metric].to_numpy(dtype=float)
+        values = folds[metric].to_numpy().astype(float)
         positions = np.arange(values.size, dtype=float)
         mean = float(np.mean(values))
         std = float(np.std(values, ddof=1)) if values.size > 1 else 0.0
@@ -755,13 +804,18 @@ def plot_cv_folds(
                 linewidth=0,
                 zorder=1,
             )
-        panel.axhline(mean, color=TEXT_SECONDARY, linewidth=1.0, linestyle=(0, (4, 3)), zorder=2)
+        panel.axhline(
+            mean, color=TEXT_SECONDARY, linewidth=1.0, linestyle=(0, (4, 3)), zorder=2
+        )
         lowest = int(np.argmin(values))
         panel.scatter(
             positions,
             values,
             s=64,
-            color=[ACCENT if position == lowest else CONTEXT for position in range(values.size)],
+            color=[
+                ACCENT if position == lowest else CONTEXT
+                for position in range(values.size)
+            ],
             edgecolors=SURFACE,
             linewidths=2.0,
             zorder=4,
@@ -779,11 +833,13 @@ def plot_cv_folds(
                 va="bottom",
                 color=TEXT_PRIMARY if position == lowest else TEXT_SECONDARY,
             )
-        panel.set_ylim(float(values.min()) - 0.55 * span, float(values.max()) + 0.95 * span)
+        panel.set_ylim(
+            float(values.min()) - 0.55 * span, float(values.max()) + 0.95 * span
+        )
         if rate:
             rate_axis(panel, "y", values, name=metric)
         panel.set_xticks(positions)
-        panel.set_xticklabels([f"{fold + 1}" for fold in folds["fold"]])
+        panel.set_xticklabels([f"{fold + 1}" for fold in folds["fold"].to_list()])
         panel.set_xlim(-0.6, values.size - 0.4)
         panel.set_xlabel("Fold", labelpad=6)
         panel_title = pretty(metric)
@@ -799,14 +855,16 @@ def plot_cv_folds(
         unused.set_visible(False)
 
     primary, mean, std = summary[0]
-    first_values = folds[primary].to_numpy(dtype=float)
+    first_values = folds[primary].to_numpy().astype(float)
     rate = is_rate(first_values, name=primary)
     mean_text = format_rate(mean) if rate else fmt_value(mean, 3)
     spread_text = f"{std * 100:.1f} pts" if rate else fmt_value(std, 3)
     if title is None:
         title = f"{pretty(primary)} holds at {mean_text} ± {spread_text} across folds"
     if subtitle is None:
-        subtitle = f"{len(folds)} folds · {len(metrics)} metrics · each dot is one refit"
+        subtitle = (
+            f"{len(folds)} folds · {len(metrics)} metrics · each dot is one refit"
+        )
     if footnote is None:
         footnote = (
             "Dashed line = fold mean · shaded band = ±1 standard deviation · "
@@ -839,15 +897,34 @@ def plot_adversarial(
         verdict = str(df.get("verdict", "")) or None
         n_train = df.get("n_train")
         n_test = df.get("n_test")
-        frame_df = pd.DataFrame(df.get("top_features", []))
+        raw_features = df.get("top_features", [])
+        frame_df = (
+            raw_features.clone()
+            if isinstance(raw_features, pl.DataFrame)
+            else pl.DataFrame(raw_features)
+        )
+    elif isinstance(df, pl.DataFrame):
+        frame_df = df.clone()
     else:
-        frame_df = pd.DataFrame(df).copy()
-    if frame_df.empty or "feature" not in frame_df.columns or "importance" not in frame_df.columns:
+        frame_df = pl.DataFrame(df)
+    if (
+        frame_df.is_empty()
+        or "feature" not in frame_df.columns
+        or "importance" not in frame_df.columns
+    ):
         raise ValueError("df needs 'feature' and 'importance'")
-    frame_df = frame_df.dropna(subset=["importance"]).sort_values("importance", ascending=True)
-    names = [str(name) for name in frame_df["feature"]]
-    values = frame_df["importance"].to_numpy(dtype=float)
-    drift = frame_df["drift"].to_numpy(dtype=float) if "drift" in frame_df.columns else None
+    frame_df = (
+        frame_df.drop_nulls(subset=["importance"])
+        .drop_nans(subset=["importance"])
+        .sort("importance")
+    )
+    names = [str(name) for name in frame_df["feature"].to_list()]
+    values = frame_df["importance"].cast(pl.Float64).to_numpy().astype(float)
+    drift = (
+        frame_df["drift"].cast(pl.Float64).to_numpy().astype(float)
+        if "drift" in frame_df.columns
+        else None
+    )
 
     focus_index = len(names) - 1
     if highlight is not None and str(highlight) in names:
@@ -880,7 +957,9 @@ def plot_adversarial(
             tick.set_color(TEXT_PRIMARY)
             tick.set_fontweight("semibold")
     span = float(values.max()) if values.size else 1.0
-    for position, value, index in zip(positions, values, range(len(values)), strict=False):
+    for position, value, index in zip(
+        positions, values, range(len(values)), strict=False
+    ):
         text = fmt_value(value, 3)
         if drift is not None and np.isfinite(drift[index]):
             text += f" · KS {drift[index]:.2f}"
@@ -896,17 +975,20 @@ def plot_adversarial(
     ax.set_xlabel(xlabel or "Permutation importance (AUC points)", labelpad=9)
 
     if auc is not None:
-        state = "no drift" if auc < 0.55 else "moderate drift" if auc < 0.8 else "strong drift"
+        state = (
+            "no drift"
+            if auc < 0.55
+            else "moderate drift"
+            if auc < 0.8
+            else "strong drift"
+        )
         if title is None:
             title = f"Train vs test AUC {auc:.2f}: {state}"
         if subtitle is None:
-            subtitle = (
-                f"{len(names)} drifting features · "
-                + (
-                    f"{int(n_train):,} train vs {int(n_test):,} test rows"
-                    if n_train and n_test
-                    else "ranked by importance"
-                )
+            subtitle = f"{len(names)} drifting features · " + (
+                f"{int(n_train):,} train vs {int(n_test):,} test rows"
+                if n_train and n_test
+                else "ranked by importance"
             )
             if verdict:
                 subtitle += f" · {verdict.split(': ', 1)[-1]}"
@@ -916,7 +998,9 @@ def plot_adversarial(
         if subtitle is None:
             subtitle = f"{len(names)} features ranked by permutation importance"
     if footnote is None:
-        footnote = "AUC 0.5 = indistinguishable tables · KS = Kolmogorov-Smirnov distance"
+        footnote = (
+            "AUC 0.5 = indistinguishable tables · KS = Kolmogorov-Smirnov distance"
+        )
     frame(fig, title, subtitle, footnote)
     apply_annotations(ax, annotations)
     return fig
@@ -962,7 +1046,9 @@ def plot_predicted_vs_actual(
         ax, (6.9, 6.2), top=0.80, bottom=0.14, left=0.13, right=0.96
     )
     axes_style(axis, "y")
-    axis.scatter(prediction, target, s=13, color=ACCENT, alpha=0.28, linewidths=0, zorder=3)
+    axis.scatter(
+        prediction, target, s=13, color=ACCENT, alpha=0.28, linewidths=0, zorder=3
+    )
     low = float(min(target.min(), prediction.min()))
     high = float(max(target.max(), prediction.max()))
     pad = 0.05 * max(high - low, 1e-9)
@@ -1015,7 +1101,9 @@ def plot_predicted_vs_actual(
         else:
             title = f"Predictions barely beat the mean: R² {r2:.2f}"
     if subtitle is None:
-        subtitle = f"n = {target.size:,} points · RMSE {fmt_value(rmse, 2)} · bias {bias:+.2f}"
+        subtitle = (
+            f"n = {target.size:,} points · RMSE {fmt_value(rmse, 2)} · bias {bias:+.2f}"
+        )
     if footnote is None:
         footnote = "Dashed line: perfect prediction · each point is one observation"
     finish(fig, axis, _own, title, subtitle, footnote)
@@ -1235,7 +1323,7 @@ def plot_interval_coverage(
 
 
 def plot_quantile_reliability(
-    df: pd.DataFrame,
+    df: pl.DataFrame,
     *,
     title: str | None = None,
     subtitle: str | None = None,
@@ -1247,17 +1335,15 @@ def plot_quantile_reliability(
     """Nominal quantile level against empirical coverage, diagonal + tolerance."""
     if not {"nominal", "observed"}.issubset(df.columns):
         raise ValueError("df needs 'nominal' and 'observed' columns")
-    work = df[["nominal", "observed"]].dropna().sort_values("nominal")
-    if work.empty:
+    work = df.select(["nominal", "observed"]).drop_nulls().drop_nans().sort("nominal")
+    if work.is_empty():
         raise ValueError("df is empty")
-    levels = work["nominal"].to_numpy(dtype=float)
-    observed = np.clip(work["observed"].to_numpy(dtype=float), 0.0, 1.0)
+    levels = work["nominal"].to_numpy().astype(float)
+    observed = np.clip(work["observed"].to_numpy().astype(float), 0.0, 1.0)
     deviation = observed - levels
     worst = int(np.argmax(np.abs(deviation)))
 
-    fig, ax, own = setup(
-        None, (7.2, 6.0), top=0.78, bottom=0.16, left=0.13, right=0.95
-    )
+    fig, ax, own = setup(None, (7.2, 6.0), top=0.78, bottom=0.16, left=0.13, right=0.95)
     axes_style(ax, "y")
     ax.fill_between(
         [0.0, 1.0],
@@ -1268,7 +1354,14 @@ def plot_quantile_reliability(
         linewidth=0,
         zorder=1,
     )
-    ax.plot([0, 1], [0, 1], color=TEXT_SECONDARY, linewidth=1.1, linestyle=(0, (4, 3)), zorder=2)
+    ax.plot(
+        [0, 1],
+        [0, 1],
+        color=TEXT_SECONDARY,
+        linewidth=1.1,
+        linestyle=(0, (4, 3)),
+        zorder=2,
+    )
     ax.plot(
         levels,
         observed,
@@ -1298,7 +1391,9 @@ def plot_quantile_reliability(
     mean_abs = float(np.mean(np.abs(deviation)))
     if title is None:
         if abs(deviation[worst]) <= 0.03:
-            title = f"Quantiles are reliable: worst deviation {st.points(deviation[worst])}"
+            title = (
+                f"Quantiles are reliable: worst deviation {st.points(deviation[worst])}"
+            )
         elif deviation[worst] < 0:
             title = f"q{levels[worst] * 100:.0f} is under-covered by {abs(deviation[worst]) * 100:.1f} points"
         else:
@@ -1335,7 +1430,9 @@ def plot_pit_histogram(
     ks = kstest(values, "uniform")
     tail_mass = float(np.mean((values < 0.1) | (values > 0.9)))
 
-    fig, ax, _own = setup(None, (9.0, 5.0), top=0.76, bottom=0.18, left=0.085, right=0.96)
+    fig, ax, _own = setup(
+        None, (9.0, 5.0), top=0.76, bottom=0.18, left=0.085, right=0.96
+    )
     axes_style(ax, "y")
     bins = int(np.clip(np.sqrt(values.size), 10, 30))
     counts, edges = np.histogram(values, bins=bins, range=(0.0, 1.0), density=False)
@@ -1354,7 +1451,9 @@ def plot_pit_histogram(
         linewidth=1.4,
         zorder=3,
     )
-    ax.axhline(1.0, color=TEXT_SECONDARY, linewidth=1.2, linestyle=(0, (4, 3)), zorder=4)
+    ax.axhline(
+        1.0, color=TEXT_SECONDARY, linewidth=1.2, linestyle=(0, (4, 3)), zorder=4
+    )
     ax.set_xlim(0.0, 1.0)
     ax.set_ylim(0.0, max(float(density.max()) * 1.28, 1.4))
     percent_axis(ax, "x", values=[0, 1])
@@ -1381,21 +1480,27 @@ def plot_pit_histogram(
             title = f"PIT is close to uniform (KS {ks.statistic:.3f})"
     if footnote is None:
         if tail_mass > 0.28:
-            footnote = "U-shape = intervals too narrow: observations fall outside too often"
+            footnote = (
+                "U-shape = intervals too narrow: observations fall outside too often"
+            )
         elif tail_mass < 0.12:
             footnote = "Dome = intervals too wide: the forecast claims more uncertainty than it needs"
         else:
-            footnote = "Flat = calibrated distribution · dashed line = uniform density of 1"
+            footnote = (
+                "Flat = calibrated distribution · dashed line = uniform density of 1"
+            )
     if subtitle is None:
         p_text = "<0.001" if ks.pvalue < 0.001 else f"{ks.pvalue:.3f}"
-        subtitle = f"n = {values.size:,} observations · {bins} bins · KS p-value {p_text}"
+        subtitle = (
+            f"n = {values.size:,} observations · {bins} bins · KS p-value {p_text}"
+        )
     frame(fig, title, subtitle, footnote)
     apply_annotations(ax, annotations)
     return fig
 
 
 def plot_coverage_by_group(
-    df: pd.DataFrame,
+    df: pl.DataFrame,
     group_col: str,
     *,
     title: str | None = None,
@@ -1409,14 +1514,16 @@ def plot_coverage_by_group(
     """Empirical interval coverage per group, sorted, worst group in accent."""
     if group_col not in df.columns or "coverage" not in df.columns:
         raise ValueError(f"df needs {group_col!r} and 'coverage'")
-    work = df[[group_col, "coverage"] + (["n"] if "n" in df.columns else [])].dropna()
-    if work.empty:
+    columns = [group_col, "coverage"] + (["n"] if "n" in df.columns else [])
+    work = df.select(columns).drop_nulls().drop_nans().sort("coverage")
+    if work.is_empty():
         raise ValueError("df is empty")
-    work = work.sort_values("coverage").reset_index(drop=True)
-    labels = [str(value) for value in work[group_col]]
-    coverage = work["coverage"].to_numpy(dtype=float)
-    counts = work["n"].to_numpy(dtype=int) if "n" in work.columns else None
-    nominal = float(df["nominal"].iloc[0]) if "nominal" in df.columns else 0.8
+    labels = [str(value) for value in work[group_col].to_list()]
+    coverage = work["coverage"].to_numpy().astype(float)
+    counts = (
+        work["n"].cast(pl.Int64).to_numpy().astype(int) if "n" in work.columns else None
+    )
+    nominal = float(df["nominal"].to_numpy()[0]) if "nominal" in df.columns else 0.8
 
     focus_index = 0
     if highlight is not None and str(highlight) in labels:
@@ -1442,7 +1549,9 @@ def plot_coverage_by_group(
         linewidth=2.0,
         zorder=3,
     )
-    ax.axhline(nominal, color=TEXT_SECONDARY, linewidth=1.2, linestyle=(0, (4, 3)), zorder=4)
+    ax.axhline(
+        nominal, color=TEXT_SECONDARY, linewidth=1.2, linestyle=(0, (4, 3)), zorder=4
+    )
     ax.annotate(
         f"Nominal {percent(nominal, 0)}",
         xy=(-0.48, nominal),
@@ -1464,7 +1573,9 @@ def plot_coverage_by_group(
             tier="note",
             ha="center",
             va="bottom",
-            color=readable_on(ACCENT) if position == focus_index else readable_on(CONTEXT),
+            color=readable_on(ACCENT)
+            if position == focus_index
+            else readable_on(CONTEXT),
             weight="semibold" if position == focus_index else "normal",
         )
     ax.set_xticks(positions)
@@ -1502,7 +1613,7 @@ def plot_coverage_by_group(
 
 
 def plot_pinball_by_quantile(
-    df: pd.DataFrame,
+    df: pl.DataFrame,
     *,
     title: str | None = None,
     subtitle: str | None = None,
@@ -1515,11 +1626,11 @@ def plot_pinball_by_quantile(
     """Pinball loss per quantile level, the worst level in accent."""
     if not {"quantile", "pinball"}.issubset(df.columns):
         raise ValueError("df needs 'quantile' and 'pinball'")
-    work = df[["quantile", "pinball"]].dropna().sort_values("quantile")
-    if work.empty:
+    work = df.select(["quantile", "pinball"]).drop_nulls().drop_nans().sort("quantile")
+    if work.is_empty():
         raise ValueError("df is empty")
-    levels = work["quantile"].to_numpy(dtype=float)
-    values = work["pinball"].to_numpy(dtype=float)
+    levels = work["quantile"].to_numpy().astype(float)
+    values = work["pinball"].to_numpy().astype(float)
     positions = np.arange(levels.size, dtype=float)
     worst = int(np.argmax(values))
     focus_index = worst
@@ -1528,7 +1639,9 @@ def plot_pinball_by_quantile(
         if matches.size:
             focus_index = int(matches[0])
 
-    fig, ax, _own = setup(None, (8.8, 4.9), top=0.76, bottom=0.18, left=0.10, right=0.96)
+    fig, ax, _own = setup(
+        None, (8.8, 4.9), top=0.76, bottom=0.18, left=0.10, right=0.96
+    )
     axes_style(ax, "y")
     st.baseline_zero(ax, "y")
     ax.bar(
@@ -1565,7 +1678,9 @@ def plot_pinball_by_quantile(
             "q50 pinball equals half the MAE"
         )
     if footnote is None:
-        footnote = "Pinball = asymmetric absolute loss · compare levels, not absolute values"
+        footnote = (
+            "Pinball = asymmetric absolute loss · compare levels, not absolute values"
+        )
     frame(fig, title, subtitle, footnote)
     apply_annotations(ax, annotations)
     return fig

@@ -10,6 +10,11 @@ write prints its proof.
 Read `ml-cli <command> --help` before a command: it carries the flags, the
 output schema and the tricks for that exact command.
 
+`ml-tool` is the standalone repository
+(`https://github.com/aiandcivilization/ml-tool`); the legacy copy under
+`~/.god-tier-cli/tools/ml_tool/` is retired and archived, so all code changes
+belong here.
+
 ## Quickstart
 
 ```bash
@@ -70,7 +75,7 @@ walks up to the nearest `.ml/ml.sqlite`.
 ## NLP primitives
 
 `ml_tool.nlp` carries the text and multi-label contract shared by NLP studies.
-It imports pandas, numpy and scikit-learn only: tokenizers, torch and
+It imports polars, numpy and scikit-learn only: tokenizers, torch and
 SentenceTransformers stay in the project's training script.
 
 ```python
@@ -100,6 +105,72 @@ print(report.per_class)          # precision, recall, f1, support per label
 - `multilabel_metrics` returns micro/macro/weighted/samples F1, subset accuracy,
   hamming loss and the per-class table.
 
+## Time-series primitives
+
+`ml_tool.timeseries` carries the reusable feature contract shared by
+forecasting studies. Every derived feature is computed inside each entity
+group, on a copy sorted by time, from the series shifted by `horizon`, so a
+row at `t` never sees a value after `t - horizon`.
+
+```python
+from ml_tool.timeseries import TimeSeriesFeatureSpec
+
+spec = TimeSeriesFeatureSpec(
+    time_col="date_valid",
+    columns=("load_factor_pct", "ghi_weighted_w_m2", "cloud_cover_weighted_pct"),
+    group_cols=(),
+    horizon=96,                 # day-ahead at 15-minute resolution
+    lags=(96, 192, 672, 35040),
+    differences=(96, 672),
+    pct_changes=(96,),
+    rolling_windows=(96, 672, 35040),
+    rolling_stats=("mean", "std", "min", "max", "q10", "q90"),
+    expanding_stats=("mean", "std"),
+    ewma_spans=(96, 672),
+    calendar_features=("hour", "minute", "weekday", "dayofyear", "month", "is_weekend"),
+    cyclic_features=("hour", "weekday", "dayofyear"),
+    fourier_periods=(24.0, 8766.0),
+    fourier_terms=2,
+    prefix="ts",
+)
+features = spec.transform(frame)
+```
+
+- `TimeSeriesFeatureSpec` is a frozen, validated declaration (time column,
+  numeric series, groups, horizon, lags, differences, rolling/expanding/EWMA
+  statistics, calendar, cyclic and Fourier harmonics). The same spec can be
+  applied to train, validation and inference frames, and saved in a config.
+- `spec.feature_names(frame)` returns the deterministic output schema;
+  `spec.transform(frame)` appends features while preserving the original row
+  order and never mutating the input.
+- Rolling and expanding features operate on the `t - horizon` base series with
+  full-window defaults (`rolling_min_samples` makes partial windows explicit).
+- Panel data uses `group_cols`: shifts and windows reset at each group
+  boundary, so one frame can include several regions, sites or challenges.
+- Calendar features cover second, minute, hour, ISO weekday, day-of-year,
+  month, quarter, week, day, weekend and month-boundary flags. Cyclic and
+  Fourier features share the same timestamp axis (periods in hours for temporal
+  columns, or in column units for numeric time axes). Duplicate timestamps are
+  rejected; `expected_freq="15m"` optionally rejects irregular spacing, and
+  `pct_change_eps` guards near-zero percentage denominators.
+
+Leak-free time-series workflow:
+
+- `ml-cli split make --method temporal --gap <horizon> --embargo <k>
+  --calib-size <share>` writes isolated `train/calib/valid/test` parquet
+  roles; cuts align on unique timestamps by default.
+- `ml-cli split walk-forward --time-col t --folds 5 --horizon 96` draws
+  expanding/rolling walk-forward folds; `--label-end-col` purges training rows
+  whose label window overlaps validation.
+- `ml-cli split audit config.yaml` verifies strict chronology, no timestamp
+  leak and the requested gap between roles.
+- `ml_tool.timeseries.audit_feature_leakage(...)` rejects target-in-features,
+  forbidden prefixes, duplicate timestamps and lags shorter than the horizon.
+- Quantile calibration: `ml-cli calibrate quantile` (monotone binned
+  quantile isotonic); conformal: `ml-cli conformal report --task regression`
+  (CQR, asymmetric/normalized/clipped/Mondrian in the library, weighted and
+  ensemble EnCQR-style classes, plus online `ConformalPIDRegressor`).
+
 ## Hugging Face Hub
 
 `ml-cli hub` publishes immutable dataset versions and checkpoints to private
@@ -107,7 +178,7 @@ Hugging Face repositories, and pulls them back with digest verification. It is
 an optional extra:
 
 ```bash
-cd ~/.god-tier-cli/tools/ml_tool && uv sync --extra hub
+cd ~/ml-tool && uv sync --extra hub
 ml-cli hub whoami                 # username only, never the token
 ml-cli hub probe                  # API reachability + token status
 
@@ -135,7 +206,7 @@ URL and prints the repo URL, commit sha/URL, uploaded files and tag.
 
 `ml-cli colab` rents a Colab runtime, pushes the project, runs the experiment
 there and merges the produced run back into the local store. It drives the
-fleet's `colab-cli` (which drives Google's official `colab` binary): the Colab
+fleet's `gpu-cli --provider colab` (which drives Google's official `colab` binary): the Colab
 protocol is never re-implemented here. The runtime meters compute units by wall
 clock, so it is released at the end — on success **and** on failure — unless
 `--keep` or `--detach` is given.
@@ -143,8 +214,8 @@ clock, so it is released at the end — on success **and** on failure — unless
 ```bash
 # one interactive authorization per machine, then the CLI never asks again
 colab --auth=oauth2 usage
-colab-cli usage            # balance and live burn rate
-colab-cli sessions         # which runtimes the account still holds
+gpu-cli --provider colab usage       # balance and live burn rate
+gpu-cli --provider colab sessions    # which runtimes the account still holds
 
 # an experiment folder carries its own config and name
 ml-cli colab run experiments/01_baseline \
@@ -170,9 +241,9 @@ the wheel and the derived requirements on the runtime (`uv pip install
 --system`), start the training as a background job with `ML_EXECUTOR=colab
 ML_REMOTE_RUN=1`, poll it, export the produced run on the runtime, pull that
 bundle, import it, and stop the runtime. The imported run is tagged
-`executor=colab`, `accelerator` (read from `colab-cli status --live`, never from
+`executor=colab`, `accelerator` (read from `gpu-cli --provider colab status --live`, never from
 the request), `colab_session`, `colab_job`, `wall_seconds` and
-`compute_units` (the `colab-cli usage` balance before minus after).
+`compute_units` (the `gpu-cli --provider colab usage` balance before minus after).
 
 Colab is an external Google service. The command refuses to upload anything
 when the project path contains `etudes` or `flux`, or when a pushed dataset has

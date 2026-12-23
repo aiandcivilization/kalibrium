@@ -27,7 +27,14 @@ from __future__ import annotations
 import math
 from typing import Any
 
-_NO_DECAY_SUBSTRINGS = ("bias", "layernorm", "layer_norm", "rmsnorm", "rms_norm", ".norm")
+_NO_DECAY_SUBSTRINGS = (
+    "bias",
+    "layernorm",
+    "layer_norm",
+    "rmsnorm",
+    "rms_norm",
+    ".norm",
+)
 _AUX_ADAM_SUBSTRINGS = ("embed", "wte", "wpe", "lm_head", "classifier", "score", "head")
 
 
@@ -43,7 +50,11 @@ def split_named_parameters(
     """
     items: list[tuple[str, Any]] = []
     if hasattr(model_or_params, "named_parameters"):
-        items = [(name, p) for name, p in model_or_params.named_parameters() if p.requires_grad]
+        items = [
+            (name, p)
+            for name, p in model_or_params.named_parameters()
+            if p.requires_grad
+        ]
     else:
         for idx, entry in enumerate(model_or_params):
             if isinstance(entry, tuple) and len(entry) == 2:
@@ -61,9 +72,13 @@ def split_named_parameters(
     }
     for name, param in items:
         lower = name.lower()
-        is_no_decay = param.ndim < 2 or any(tok in lower for tok in _NO_DECAY_SUBSTRINGS)
+        is_no_decay = param.ndim < 2 or any(
+            tok in lower for tok in _NO_DECAY_SUBSTRINGS
+        )
         decay = False if is_no_decay else weight_decay > 0.0
-        is_matrix = param.ndim == 2 and not any(tok in lower for tok in _AUX_ADAM_SUBSTRINGS)
+        is_matrix = param.ndim == 2 and not any(
+            tok in lower for tok in _AUX_ADAM_SUBSTRINGS
+        )
         groups[(is_matrix, decay)].append(param)
 
     result: list[dict[str, Any]] = []
@@ -84,7 +99,11 @@ def _zeropower_newton_schulz5(grad: Any, steps: int = 5) -> Any:
     import torch
 
     a, b, c = 3.4445, -4.7750, 2.0315
-    x = grad.bfloat16() if grad.dtype == torch.float32 and grad.is_cuda else grad.float()
+    x = (
+        grad.bfloat16()
+        if grad.dtype == torch.float32 and grad.is_cuda
+        else grad.float()
+    )
     transposed = x.size(-2) > x.size(-1)
     if transposed:
         x = x.mT
@@ -546,19 +565,31 @@ def build_soap_optimizer(
                     g = p.grad
                     state = self.state[p]
                     use_shampoo = (
-                        p.ndim == 2
-                        and p.size(0) <= max_dim
-                        and p.size(1) <= max_dim
+                        p.ndim == 2 and p.size(0) <= max_dim and p.size(1) <= max_dim
                     )
                     if len(state) == 0:
                         state["step"] = 0
                         state["exp_avg"] = torch.zeros_like(p)
                         state["exp_avg_sq"] = torch.zeros_like(p)
                         if use_shampoo:
-                            state["L"] = torch.zeros(p.size(0), p.size(0), device=p.device, dtype=torch.float32)
-                            state["R"] = torch.zeros(p.size(1), p.size(1), device=p.device, dtype=torch.float32)
-                            state["Q_L"] = torch.eye(p.size(0), device=p.device, dtype=p.dtype)
-                            state["Q_R"] = torch.eye(p.size(1), device=p.device, dtype=p.dtype)
+                            state["L"] = torch.zeros(
+                                p.size(0),
+                                p.size(0),
+                                device=p.device,
+                                dtype=torch.float32,
+                            )
+                            state["R"] = torch.zeros(
+                                p.size(1),
+                                p.size(1),
+                                device=p.device,
+                                dtype=torch.float32,
+                            )
+                            state["Q_L"] = torch.eye(
+                                p.size(0), device=p.device, dtype=p.dtype
+                            )
+                            state["Q_R"] = torch.eye(
+                                p.size(1), device=p.device, dtype=p.dtype
+                            )
 
                     state["step"] += 1
                     t = state["step"]

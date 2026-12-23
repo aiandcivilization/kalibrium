@@ -59,15 +59,11 @@ def main() -> None:
     config = resolve_config(store, args.checkpoint, args.config)
     task = str(config.get("project", {}).get("task", "classification"))
     target = str(config.get("data", {}).get("target_column", "target"))
-    carry_columns = list(
-        config.get("evaluation", {}).get("carry_columns", []) or []
-    )
+    carry_columns = list(config.get("evaluation", {}).get("carry_columns", []) or [])
 
     frames = splits.resolve_splits(store, config)
     if args.split not in frames:
-        raise SystemExit(
-            f"the config produces {sorted(frames)}, not {args.split!r}"
-        )
+        raise SystemExit(f"the config produces {sorted(frames)}, not {args.split!r}")
     frame = frames[args.split].dropna(subset=[target])
     matrix = frame[features].fillna(0.0)
     prediction = model.predict(matrix)

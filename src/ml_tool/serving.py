@@ -138,7 +138,10 @@ class EncoderClassifier:
             AttentionBackendConfig,
             InferenceOptimizationConfig,
         )
-        from ml_tool.technique_trainer import load_sequence_model, prepare_sequence_model
+        from ml_tool.technique_trainer import (
+            load_sequence_model,
+            prepare_sequence_model,
+        )
 
         path = Path(checkpoint).expanduser()
         if not path.is_dir():
@@ -166,7 +169,11 @@ class EncoderClassifier:
         resolved_attn = (
             AttentionBackendConfig(backend=opt_cfg.attn_implementation).resolve()
             if opt_cfg.attn_implementation is not None and resolved.startswith("cuda")
-            else ("sdpa" if opt_cfg.attn_implementation == "auto" else opt_cfg.attn_implementation)
+            else (
+                "sdpa"
+                if opt_cfg.attn_implementation == "auto"
+                else opt_cfg.attn_implementation
+            )
         )
 
         dtype_map = {
@@ -315,7 +322,9 @@ class EncoderClassifier:
             width = len(self.labels) or 0
             return np.zeros((0, width), dtype=float)
 
-        use_sort = self.sort_by_length if sort_by_length is None else bool(sort_by_length)
+        use_sort = (
+            self.sort_by_length if sort_by_length is None else bool(sort_by_length)
+        )
         order = (
             sorted(range(n), key=lambda idx: len(texts[idx]), reverse=True)
             if use_sort and n > 1

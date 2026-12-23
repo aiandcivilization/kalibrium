@@ -11,11 +11,12 @@ from __future__ import annotations
 import json
 from collections import Counter, defaultdict
 from collections.abc import Sequence
+from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-import pandas as pd
+import polars as pl
 from ml_tool.hashing import dataset_digest, file_sha256, row_hashes
 from ml_tool.ontology import DatasetVersion, DiffSummary
 
@@ -35,7 +36,7 @@ def _sniff_separator(path: Path) -> str:
     return ";" if header.count(";") > header.count(",") else ","
 
 
-def read_table(path: str | Path, columns: Sequence[str] | None = None) -> pd.DataFrame:
+def read_table(path: str | Path, columns: Sequence[str] | None = None) -> pl.DataFrame:
     """Read a CSV (``;`` or ``,`` separator) or a parquet file.
 
     Purpose: Support column projection at the I/O boundary so summary/split
@@ -48,7 +49,7 @@ def read_table(path: str | Path, columns: Sequence[str] | None = None) -> pd.Dat
         columns: Optional subset of column names to load.
 
     Returns:
-        The frame as read by pandas.
+        The frame as read by polars.
 
     Raises:
         ValueError: When the extension is not a supported table format or a
@@ -72,19 +73,30 @@ def read_table(path: str | Path, columns: Sequence[str] | None = None) -> pd.Dat
                     f"missing column(s) {missing!r} in {table}; available: {schema_cols}"
                 )
             read_cols = cols if cols else (schema_cols[:1] if schema_cols else None)
-            return pd.read_parquet(table, columns=read_cols)
-        return pd.read_parquet(table)
+            return pl.read_parquet(table, columns=read_cols)
+        return pl.read_parquet(table)
     if suffix in {".csv", ".txt", ".tsv"}:
         separator = "\t" if suffix == ".tsv" else _sniff_separator(table)
         if cols:
-            return pd.read_csv(
+            header = pl.read_csv(
                 table,
-                sep=separator,
+                separator=separator,
                 encoding="utf-8-sig",
-                low_memory=False,
-                usecols=lambda name: name in set(cols),
+                n_rows=0,
+            ).columns
+            requested = set(cols)
+            selected = [name for name in header if name in requested]
+            if not selected:
+                raise ValueError(
+                    f"none of the requested columns {cols!r} are present in {table}"
+                )
+            return pl.read_csv(
+                table,
+                separator=separator,
+                encoding="utf-8-sig",
+                columns=selected,
             )
-        return pd.read_csv(table, sep=separator, encoding="utf-8-sig", low_memory=False)
+        return pl.read_csv(table, separator=separator, encoding="utf-8-sig")
     raise ValueError(f"unsupported table format {suffix!r} for {table}")
 
 
@@ -93,7 +105,7 @@ def _label(value: Any) -> str:
     """Return a stable string label for a column value."""
     if value is None:
         return "None"
-    if isinstance(value, float) and np.isnan(value):
+    if isinstance(value, (float, np.floating)) and np.isnan(value):
         return "NaN"
     if isinstance(value, (np.integer,)):
         return str(int(value))
@@ -102,62 +114,79 @@ def _label(value: Any) -> str:
         return str(int(number)) if number.is_integer() else str(number)
     if isinstance(value, (np.bool_,)):
         return str(bool(value))
-    try:
-        if pd.isna(value):
-            return "NaN"
-    except (TypeError, ValueError):
-        pass
     return str(value)
 
 
+def _missing_label(value: Any) -> str:
+    """Return the label used for a missing cell value."""
+    return "NaN" if value is None else _label(value)
+
+
 def _scalar(value: Any) -> Any:
-    """Convert a numpy/pandas scalar to a JSON-friendly Python value."""
+    """Convert a numpy/polars scalar to a JSON-friendly Python value."""
     if value is None:
         return None
     if isinstance(value, (np.integer,)):
         return int(value)
     if isinstance(value, (np.floating,)):
-        return float(value)
+        number = float(value)
+        return None if np.isnan(number) else number
     if isinstance(value, (np.bool_,)):
         return bool(value)
-    if isinstance(value, (pd.Timestamp,)):
+    if isinstance(value, (datetime, date)):
         return value.isoformat()
-    try:
-        if pd.isna(value):
-            return None
-    except (TypeError, ValueError):
-        pass
+    if isinstance(value, float):
+        return None if np.isnan(value) else value
     return value
 
 
-def _distribution(series: pd.Series) -> dict[str, int]:
+def _distribution(series: pl.Series) -> dict[str, int]:
     """Return a label -> count mapping, sorted by label."""
-    counts = series.value_counts(dropna=False)
-    pairs = [(_label(key), int(count)) for key, count in counts.items()]
+    pairs = [
+        (_missing_label(key), int(count))
+        for key, count in Counter(series.to_list()).items()
+    ]
     return dict(sorted(pairs, key=lambda pair: pair[0]))
 
 
-def _column_profile(series: pd.Series) -> dict[str, Any]:
+def _column_profile(series: pl.Series) -> dict[str, Any]:
     """Describe one column: dtype, null rate, cardinality and summary stats."""
+    n_rows = series.len()
     info: dict[str, Any] = {
         "dtype": str(series.dtype),
-        "null_pct": round(float(series.isna().mean()) * 100.0, 4),
-        "n_unique": int(series.nunique(dropna=True)),
+        "null_pct": (
+            round(float(series.null_count() / n_rows) * 100.0, 4)
+            if n_rows
+            else float("nan")
+        ),
+        "n_unique": int(series.drop_nulls().n_unique()),
     }
-    if pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series):
+    if series.dtype.is_numeric() and series.dtype != pl.Boolean:
         info["min"] = _scalar(series.min())
         info["max"] = _scalar(series.max())
         info["mean"] = _scalar(series.mean())
     else:
-        top = series.value_counts(dropna=False).head(5)
+        counts = Counter(series.to_list())
+        top = sorted(counts.items(), key=lambda item: -item[1])[:5]
         info["top_values"] = [
-            {"value": _label(key), "count": int(count)} for key, count in top.items()
+            {"value": _missing_label(key), "count": int(count)} for key, count in top
         ]
     return info
 
 
+def _to_datetime(series: pl.Series) -> pl.Series:
+    """Convert a column to polars Datetime, nulling unparseable values."""
+    if isinstance(series.dtype, pl.Datetime):
+        return series
+    if series.dtype == pl.Date:
+        return series.cast(pl.Datetime)
+    if series.dtype in (pl.String, pl.Categorical):
+        return series.cast(pl.String).str.to_datetime(strict=False)
+    return series.cast(pl.Datetime, strict=False)
+
+
 def profile(
-    df: pd.DataFrame,
+    df: pl.DataFrame,
     target_column: str | None = None,
     date_column: str | None = None,
 ) -> dict[str, Any]:
@@ -173,8 +202,8 @@ def profile(
         A JSON-serialisable profile dict.
     """
     result: dict[str, Any] = {
-        "n_rows": len(df),
-        "n_cols": int(df.shape[1]),
+        "n_rows": df.height,
+        "n_cols": df.width,
         "columns": {str(name): _column_profile(df[name]) for name in df.columns},
     }
     if target_column and target_column in df.columns:
@@ -183,18 +212,15 @@ def profile(
             "distribution": _distribution(df[target_column]),
         }
     if date_column and date_column in df.columns:
-        dates = pd.to_datetime(df[date_column], errors="coerce")
-        months = dates.dt.to_period("M").astype(str)
+        dates = _to_datetime(df[date_column])
+        months = dates.dt.strftime("%Y-%m")
+        month_counts = Counter(value for value in months.to_list() if value is not None)
         result["date"] = {
             "column": date_column,
             "min": _scalar(dates.min()),
             "max": _scalar(dates.max()),
             "rows_per_month": {
-                str(key): int(value)
-                for key, value in months[months != "NaT"]
-                .value_counts()
-                .sort_index()
-                .items()
+                str(key): int(value) for key, value in sorted(month_counts.items())
             },
         }
     return result
@@ -202,7 +228,7 @@ def profile(
 
 # -- versioning ------------------------------------------------------------
 def _check_columns(
-    df: pd.DataFrame, columns: list[str] | tuple[str, ...], kind: str
+    df: pl.DataFrame, columns: list[str] | tuple[str, ...], kind: str
 ) -> list[str]:
     """Validate that every requested column exists and return it as a list."""
     missing = [column for column in columns if column not in df.columns]
@@ -213,7 +239,7 @@ def _check_columns(
     return list(columns)
 
 
-def _column_schema(df: pd.DataFrame) -> str:
+def _column_schema(df: pl.DataFrame) -> str:
     """Return the ``[{"name": ..., "dtype": ...}]`` JSON stored in SQLite."""
     return json.dumps(
         [{"name": str(name), "dtype": str(df[name].dtype)} for name in df.columns]
@@ -284,7 +310,7 @@ def add_version(
             f"{target} already exists but is not registered; remove it or use another name"
         )
 
-    df.to_parquet(target, index=False)
+    df.write_parquet(target)
     dataset_profile = profile(
         df,
         target_column=target_column or dataset.target_column,
@@ -295,8 +321,8 @@ def add_version(
         "version": version_number,
         "digest": digest,
         "file_sha256": file_sha256(target),
-        "n_rows": len(df),
-        "n_cols": int(df.shape[1]),
+        "n_rows": df.height,
+        "n_cols": df.width,
         "schema_json": _column_schema(df),
         "profile_json": json.dumps(dataset_profile, ensure_ascii=False),
         "path": store.rel(target),
@@ -309,12 +335,12 @@ def add_version(
 
 def _read_version(
     store: Store, version: DatasetVersion, columns: Sequence[str] | None = None
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """Read the stored parquet file of one version, optionally projecting columns."""
     return read_table(store.abs(version.path), columns=columns)
 
 
-def load(store: Store, ref: str, columns: Sequence[str] | None = None) -> pd.DataFrame:
+def load(store: Store, ref: str, columns: Sequence[str] | None = None) -> pl.DataFrame:
     """Load a dataset version by ``name``, ``name@v2`` or ``name@<digest>``."""
     version = store.resolve_dataset_ref(ref)
     return _read_version(store, version, columns=columns)
@@ -328,38 +354,38 @@ def checkout(store: Store, ref: str, out_path: str | Path) -> Path:
         target = store.root / target
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.suffix.lower() in {".parquet", ".pq"}:
-        frame.to_parquet(target, index=False)
+        frame.write_parquet(target)
     elif target.suffix.lower() in {".csv", ".txt", ".tsv"}:
         separator = "\t" if target.suffix.lower() == ".tsv" else ","
-        frame.to_csv(target, index=False, sep=separator)
+        frame.write_csv(target, separator=separator)
     else:
         raise ValueError(f"unsupported checkout format {target.suffix!r}")
     return target
 
 
 # -- diff ------------------------------------------------------------------
-def _series_equal(left: pd.Series, right: pd.Series) -> pd.Series:
+def _series_equal(left: pl.Series, right: pl.Series) -> pl.Series:
     """Return a boolean mask: values equal within tolerance, null == null."""
-    if pd.api.types.is_numeric_dtype(left) and pd.api.types.is_numeric_dtype(right):
-        first = pd.to_numeric(left, errors="coerce").to_numpy(
-            dtype="float64", na_value=np.nan
-        )
-        second = pd.to_numeric(right, errors="coerce").to_numpy(
-            dtype="float64", na_value=np.nan
-        )
-        return pd.Series(
+    if left.dtype.is_numeric() and right.dtype.is_numeric():
+        first = left.cast(pl.Float64, strict=False).fill_null(float("nan")).to_numpy()
+        second = right.cast(pl.Float64, strict=False).fill_null(float("nan")).to_numpy()
+        return pl.Series(
+            "equal",
             np.isclose(first, second, rtol=REL_TOL, atol=ABS_TOL, equal_nan=True),
-            index=left.index,
         )
-    both_null = left.isna() & right.isna()
-    try:
-        equal = left.eq(right)
-    except (TypeError, ValueError):
-        equal = pd.Series(
-            [str(a) == str(b) for a, b in zip(left, right, strict=False)],
-            index=left.index,
+    both_null = left.is_null() & right.is_null()
+    if left.dtype == right.dtype:
+        equal = (left == right).fill_null(False)
+    else:
+        equal = pl.Series(
+            "equal",
+            [
+                str(a) == str(b)
+                for a, b in zip(left.to_list(), right.to_list(), strict=False)
+            ],
+            dtype=pl.Boolean,
         )
-    return (equal | both_null).fillna(False)
+    return (equal | both_null).fill_null(False)
 
 
 def _balanced_picks(
@@ -396,28 +422,40 @@ def _balanced_picks(
 
 
 def _sample_frame(
-    base: pd.DataFrame,
-    head: pd.DataFrame,
+    base: pl.DataFrame,
+    head: pl.DataFrame,
     column_order: list[str],
     picks: list[tuple[str, int]],
     changed_columns: dict[int, list[str]],
-) -> pd.DataFrame:
+) -> pl.DataFrame:
     """Build the ``+`` / ``-`` / ``~`` sample frame from picked row positions."""
-    rows: list[pd.DataFrame] = []
+    rows: list[pl.DataFrame] = []
     for change, position in picks:
         source = head if change in {"+", "~"} else base
-        row = source.reindex(columns=column_order).iloc[[position]].copy()
-        row["_change"] = change
-        row["_changed_columns"] = (
-            ",".join(changed_columns.get(position, [])) if change == "~" else ""
+        present = [column for column in column_order if column in source.columns]
+        missing = [column for column in column_order if column not in source.columns]
+        row = source.select(present).slice(position, 1)
+        if missing:
+            row = row.with_columns([pl.lit(None).alias(column) for column in missing])
+        row = row.with_columns(
+            pl.lit(change).alias("_change"),
+            pl.lit(
+                ",".join(changed_columns.get(position, [])) if change == "~" else ""
+            ).alias("_changed_columns"),
         )
-        rows.append(row)
+        rows.append(row.select([*column_order, "_change", "_changed_columns"]))
     if not rows:
-        return pd.DataFrame(columns=[*column_order, "_change", "_changed_columns"])
-    return pd.concat(rows, ignore_index=True)
+        return pl.DataFrame(
+            schema={
+                **{column: pl.Null for column in column_order},
+                "_change": pl.String,
+                "_changed_columns": pl.String,
+            }
+        )
+    return pl.concat(rows, how="vertical_relaxed")
 
 
-def _dtype_changes(base: pd.DataFrame, head: pd.DataFrame) -> dict[str, str]:
+def _dtype_changes(base: pl.DataFrame, head: pl.DataFrame) -> dict[str, str]:
     """Return ``col -> "old -> new"`` for shared columns whose dtype changed."""
     changes: dict[str, str] = {}
     for column in base.columns:
@@ -430,19 +468,19 @@ def _dtype_changes(base: pd.DataFrame, head: pd.DataFrame) -> dict[str, str]:
 
 
 def _keyed_diff(
-    base: pd.DataFrame,
-    head: pd.DataFrame,
+    base: pl.DataFrame,
+    head: pl.DataFrame,
     keys: list[str],
     base_ref: str,
     head_ref: str,
     target_column: str | None,
     sample_rows: int,
-) -> tuple[DiffSummary, pd.DataFrame]:
+) -> tuple[DiffSummary, pl.DataFrame]:
     """Outer-merge diff on business keys (datacompy style)."""
     for label, frame in (("base", base), ("head", head)):
-        duplicated = frame.duplicated(subset=keys, keep=False)
+        duplicated = frame.select(pl.struct(keys).is_duplicated()).to_series()
         if bool(duplicated.any()):
-            examples = frame.loc[duplicated, keys].head(3).to_dict("records")
+            examples = frame.filter(duplicated).select(keys).head(3).to_dicts()
             raise ValueError(
                 f"duplicate key rows in {label} on {keys}: {int(duplicated.sum())} rows, e.g. {examples}; "
                 "deduplicate the source before committing"
@@ -454,11 +492,18 @@ def _keyed_diff(
     rename_head = {
         column: f"{column}__head" for column in head.columns if column not in keys
     }
-    left = base.rename(columns=rename_base).assign(__base_index=np.arange(len(base)))
-    right = head.rename(columns=rename_head).assign(__head_index=np.arange(len(head)))
-    merged = left.merge(right, on=keys, how="outer", indicator="__merge")
-    status = merged["__merge"]
-    both = status == "both"
+    left = base.rename(rename_base).with_columns(
+        pl.Series("__base_index", np.arange(base.height, dtype=np.int64))
+    )
+    right = head.rename(rename_head).with_columns(
+        pl.Series("__head_index", np.arange(head.height, dtype=np.int64))
+    )
+    merged = left.join(right, on=keys, how="full", nulls_equal=True, coalesce=True)
+    both = merged["__base_index"].is_not_null() & merged["__head_index"].is_not_null()
+    added_mask = merged["__base_index"].is_null() & merged["__head_index"].is_not_null()
+    removed_mask = (
+        merged["__base_index"].is_not_null() & merged["__head_index"].is_null()
+    )
 
     shared = [
         str(column)
@@ -471,12 +516,13 @@ def _keyed_diff(
         for column in shared
     }
     if flags:
-        changed_mask = pd.concat(flags.values(), axis=1).any(axis=1)
+        flag_values = list(flags.values())
+        changed_mask = flag_values[0]
+        for flag in flag_values[1:]:
+            changed_mask = changed_mask | flag
     else:
-        changed_mask = pd.Series(False, index=merged.index)
+        changed_mask = pl.Series("changed", [False] * merged.height, dtype=pl.Boolean)
 
-    added_mask = status == "right_only"
-    removed_mask = status == "left_only"
     changed_by_column = {
         column: int(flag.sum()) for column, flag in flags.items() if bool(flag.any())
     }
@@ -485,23 +531,23 @@ def _keyed_diff(
     changed = int((both & changed_mask).sum())
     unchanged = int((both & ~changed_mask).sum())
 
+    flag_arrays = {column: flag.to_numpy() for column, flag in flags.items()}
     changed_columns: dict[int, list[str]] = {}
-    for position in merged.index[both & changed_mask]:
-        head_index = int(merged.at[position, "__head_index"])
+    head_indices = merged["__head_index"].to_numpy()
+    changed_positions = np.flatnonzero((both & changed_mask).to_numpy())
+    for position in changed_positions:
+        head_index = int(head_indices[position])
         changed_columns[head_index] = [
-            column for column in shared if bool(flags[column].at[position])
+            column for column in shared if bool(flag_arrays[column][int(position)])
         ]
 
+    def index_values(series: pl.Series, mask: pl.Series) -> np.ndarray:
+        return series.filter(mask).drop_nulls().cast(pl.Int64).to_numpy()
+
     buckets = {
-        "+": merged.loc[added_mask, "__head_index"].dropna().astype("int64").to_numpy(),
-        "-": merged.loc[removed_mask, "__base_index"]
-        .dropna()
-        .astype("int64")
-        .to_numpy(),
-        "~": merged.loc[both & changed_mask, "__head_index"]
-        .dropna()
-        .astype("int64")
-        .to_numpy(),
+        "+": index_values(merged["__head_index"], added_mask),
+        "-": index_values(merged["__base_index"], removed_mask),
+        "~": index_values(merged["__head_index"], both & changed_mask),
     }
     column_order = [*keys]
     column_order += [str(column) for column in base.columns if column not in keys]
@@ -535,13 +581,13 @@ def _keyed_diff(
 
 
 def _keyless_diff(
-    base: pd.DataFrame,
-    head: pd.DataFrame,
+    base: pl.DataFrame,
+    head: pl.DataFrame,
     base_ref: str,
     head_ref: str,
     target_column: str | None,
     sample_rows: int,
-) -> tuple[DiffSummary, pd.DataFrame]:
+) -> tuple[DiffSummary, pl.DataFrame]:
     """Multiset diff of row hashes (no key configured).
 
     A modified row appears once as removed and once as added; keyless diffs
@@ -611,7 +657,7 @@ def _take_positions(positions: dict[int, list[int]], counts: Counter) -> list[in
 
 
 def _distributions(
-    base: pd.DataFrame, head: pd.DataFrame, target_column: str | None
+    base: pl.DataFrame, head: pl.DataFrame, target_column: str | None
 ) -> dict[str, dict[str, int]]:
     """Return the base and head target distributions when the column exists."""
     if not target_column:
@@ -629,7 +675,7 @@ def diff(
     base_ref: str,
     head_ref: str,
     sample_rows: int = 10,
-) -> tuple[DiffSummary, pd.DataFrame]:
+) -> tuple[DiffSummary, pl.DataFrame]:
     """Compare two dataset versions, git style.
 
     Keyed datasets use an outer merge on the declared key columns and report

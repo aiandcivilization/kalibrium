@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated, Any
 
+import polars as pl
 import typer
 from ml_tool import layout
 from ml_tool.commands.shared import (
@@ -77,14 +78,30 @@ def metrics_compute(
     by_group: list[dict[str, Any]] = []
 
     if task == "regression":
-        if group_col:
-            _fail(
-                "--group-col is only supported with --task classification",
-                next_command="ml-cli metrics compute --help",
-            )
-        truth = frame[true_col].to_numpy(dtype=float)
-        pred = frame[pred_col].to_numpy(dtype=float)
+        truth = np.asarray(frame[true_col].to_numpy(), dtype=float)
+        pred = np.asarray(frame[pred_col].to_numpy(), dtype=float)
         result = metric_ops.regression_metrics(truth, pred)
+        if group_col:
+            if group_col not in frame.columns:
+                _fail(
+                    f"missing group column {group_col!r}",
+                    next_command="ml-cli metrics compute --help",
+                )
+            for raw_group in frame[group_col].unique(maintain_order=True).to_list():
+                chunk = frame.filter(
+                    pl.col(group_col).is_null()
+                    if raw_group is None
+                    else pl.col(group_col) == raw_group
+                )
+                if chunk.is_empty():
+                    continue
+                group_truth = np.asarray(chunk[true_col].to_numpy(), dtype=float)
+                group_pred = np.asarray(chunk[pred_col].to_numpy(), dtype=float)
+                row: dict[str, Any] = {
+                    "group": "(missing)" if raw_group is None else raw_group
+                }
+                row.update(metric_ops.regression_metrics(group_truth, group_pred))
+                by_group.append(row)
     elif task == "classification":
         result = metric_ops.classification_metrics(
             frame[true_col], frame[pred_col], labels=labels
@@ -97,27 +114,31 @@ def metrics_compute(
             resolved = (
                 _parse_labels(proba_classes)
                 or labels
-                or sorted({str(value) for value in frame[true_col].unique()})
+                or sorted({str(value) for value in frame[true_col].unique().to_list()})
             )
             if proba.shape[1] != len(resolved):
                 _fail(
                     f"{len(proba_columns)} probability columns for {len(resolved)} classes; pass --classes or --proba-classes",
                     next_command="ml-cli metrics compute --help",
                 )
-            truth_values = frame[true_col].astype(str)
-            known = truth_values.isin([str(value) for value in resolved]).to_numpy()
-            known = known & np.isfinite(proba).all(axis=1)
-            if known.any():
+            truth_values = frame[true_col].cast(pl.String).fill_null("nan")
+            known = truth_values.is_in([str(value) for value in resolved]).fill_null(
+                False
+            )
+            known = known & pl.Series(np.isfinite(proba).all(axis=1))
+            if bool(known.any()):
                 result.update(
                     metric_ops.probabilistic_metrics(
-                        truth_values[known], proba[known], resolved
+                        truth_values.filter(known),
+                        proba[known.to_numpy()],
+                        resolved,
                     )
                 )
         if group_col:
             grouped = metric_ops.metrics_by_group(
                 frame, group_col, true_col, pred_col, labels=labels
             )
-            by_group = grouped.to_dict("records")
+            by_group = grouped.to_dicts()
     else:
         _fail(
             f"unknown task {task!r}; expected classification or regression",
@@ -228,9 +249,15 @@ def _paired_classification_bootstrap(
 
     from ml_tool import metrics as metric_ops
 
-    t_arr = np.asarray(y_true, dtype=object)
-    a_arr = np.asarray(y_a, dtype=object)
-    b_arr = np.asarray(y_b, dtype=object)
+    t_arr = np.asarray(
+        y_true.to_numpy() if hasattr(y_true, "to_numpy") else y_true, dtype=object
+    )
+    a_arr = np.asarray(
+        y_a.to_numpy() if hasattr(y_a, "to_numpy") else y_a, dtype=object
+    )
+    b_arr = np.asarray(
+        y_b.to_numpy() if hasattr(y_b, "to_numpy") else y_b, dtype=object
+    )
     for boot_i in range(n_boot):
         idx = rng.integers(0, n_rows, size=n_rows)
         ma = metric_ops.classification_metrics(t_arr[idx], a_arr[idx], labels=labels)
@@ -287,15 +314,15 @@ def metrics_compare(
     _require_columns(
         frame, [true_col, pred_a, pred_b, group_col], "ml-cli metrics compare"
     )
-    if frame.empty:
+    if frame.is_empty():
         _fail("input file has 0 rows", next_command="ml-cli metrics compare --help")
 
     labels = _parse_labels(classes)
     boot_draws: dict[str, tuple[Any, Any]] = {}
     if task == "regression":
-        truth = frame[true_col].to_numpy(dtype=float)
-        arr_a = frame[pred_a].to_numpy(dtype=float)
-        arr_b = frame[pred_b].to_numpy(dtype=float)
+        truth = np.asarray(frame[true_col].to_numpy(), dtype=float)
+        arr_a = np.asarray(frame[pred_a].to_numpy(), dtype=float)
+        arr_b = np.asarray(frame[pred_b].to_numpy(), dtype=float)
         point_a = metric_ops.regression_metrics(truth, arr_a)
         point_b = metric_ops.regression_metrics(truth, arr_b)
         metric_keys = [
@@ -315,9 +342,9 @@ def metrics_compare(
                     draws_b[key][boot_i] = float(mb[key])
             boot_draws = {key: (draws_a[key], draws_b[key]) for key in metric_keys}
     else:
-        y_true = frame[true_col].astype(str)
-        y_a = frame[pred_a].astype(str)
-        y_b = frame[pred_b].astype(str)
+        y_true = frame[true_col].cast(pl.String).fill_null("nan")
+        y_a = frame[pred_a].cast(pl.String).fill_null("nan")
+        y_b = frame[pred_b].cast(pl.String).fill_null("nan")
         point_a = metric_ops.classification_metrics(y_true, y_a, labels=labels)
         point_b = metric_ops.classification_metrics(y_true, y_b, labels=labels)
         metric_keys = [
@@ -329,7 +356,13 @@ def metrics_compare(
             label_universe = (
                 [str(lbl) for lbl in labels]
                 if labels
-                else sorted({*y_true.unique(), *y_a.unique(), *y_b.unique()})
+                else sorted(
+                    {
+                        *y_true.unique().to_list(),
+                        *y_a.unique().to_list(),
+                        *y_b.unique().to_list(),
+                    }
+                )
             )
             boot_draws = _paired_classification_bootstrap(
                 y_true, y_a, y_b, label_universe, n_boot=bootstrap, seed=seed
@@ -371,12 +404,26 @@ def metrics_compare(
 
     by_group: list[dict[str, Any]] = []
     if group_col and task == "classification":
-        for group_val, sub in frame.groupby(group_col, sort=True):
+        grouped_pairs = [
+            (key[0] if isinstance(key, tuple) else key, sub)
+            for key, sub in frame.filter(pl.col(group_col).is_not_null()).group_by(
+                group_col
+            )
+        ]
+        try:
+            grouped_pairs.sort(key=lambda item: item[0])
+        except TypeError:
+            grouped_pairs.sort(key=lambda item: str(item[0]))
+        for group_val, sub in grouped_pairs:
             sub_a = metric_ops.classification_metrics(
-                sub[true_col].astype(str), sub[pred_a].astype(str), labels=labels
+                sub[true_col].cast(pl.String).fill_null("nan"),
+                sub[pred_a].cast(pl.String).fill_null("nan"),
+                labels=labels,
             )
             sub_b = metric_ops.classification_metrics(
-                sub[true_col].astype(str), sub[pred_b].astype(str), labels=labels
+                sub[true_col].cast(pl.String).fill_null("nan"),
+                sub[pred_b].cast(pl.String).fill_null("nan"),
+                labels=labels,
             )
             by_group.append(
                 {
@@ -467,7 +514,9 @@ def _write_split_report(
         import matplotlib.pyplot as plt
         from ml_tool import plots
 
-        label_list = [str(value) for value in (labels or sorted(set(frame[true_col])))]
+        label_list = [
+            str(value) for value in (labels or sorted(set(frame[true_col].to_list())))
+        ]
         matrix = metric_ops.confusion(
             frame[true_col], frame[pred_col], labels=label_list
         )
@@ -478,9 +527,7 @@ def _write_split_report(
         plt.close(figure)
         curve_path = target / "reliability.csv"
         if curve_path.exists():
-            import pandas as pd
-
-            figure = plots.plot_reliability_diagram(pd.read_csv(curve_path))
+            figure = plots.plot_reliability_diagram(pl.read_csv(curve_path))
             figures.append(
                 str(plots.save_figure(figure, graph_dir / "reliability.png"))
             )
@@ -538,7 +585,88 @@ def calibrate_report(
             "bins": bins,
             "strategy": strategy,
             "report": report,
-            "reliability": curve.to_dict("records"),
+            "reliability": curve.to_dicts(),
+        }
+    )
+
+
+@calibrate_app.command("quantile")
+def calibrate_quantile(
+    csv: Annotated[
+        Path, typer.Argument(help="CSV/parquet with truth and quantile predictions")
+    ],
+    true_col: str = typer.Option(..., "--true-col", help="Ground-truth column"),
+    pred_col: str = typer.Option(..., "--pred-col", help="Predicted quantile column"),
+    level: float = typer.Option(0.5, "--level", help="Quantile level in (0, 1)"),
+    n_bins: int = typer.Option(
+        20, "--bins", help="Number of isotonic calibration bins"
+    ),
+    calib_frac: float = typer.Option(
+        0.5, "--calib-frac", help="Fraction used to calibrate the monotone map"
+    ),
+    calib_mode: str = typer.Option(
+        "temporal", "--calib-mode", help="random | temporal (calibration rows first)"
+    ),
+    seed: int = typer.Option(0, "--seed", help="Seed for random calibration split"),
+) -> None:
+    """Fit a monotone quantile recalibrator and report before/after metrics.
+
+    Outputs: n,n_cal,n_test,level,calib_mode,bins,before{coverage,pinball},after{coverage,pinball}
+    """
+    import numpy as np
+    from ml_tool import calibration
+    from ml_tool.metrics import pinball_loss
+
+    frame = _read_csv(csv)
+    _require_columns(frame, [true_col, pred_col], "ml-cli calibrate quantile")
+    truth = np.asarray(frame[true_col].cast(pl.Float64).to_numpy(), dtype=float)
+    predictions = np.asarray(frame[pred_col].cast(pl.Float64).to_numpy(), dtype=float)
+    if not (np.all(np.isfinite(truth)) and np.all(np.isfinite(predictions))):
+        _fail(
+            "true and predicted columns must be finite",
+            next_command="ml-cli calibrate quantile --help",
+        )
+    if not 0.0 < calib_frac < 1.0:
+        _fail(
+            "--calib-frac must be in (0, 1)",
+            next_command="ml-cli calibrate quantile --help",
+        )
+    if calib_mode not in {"random", "temporal"}:
+        _fail(
+            f"unknown --calib-mode {calib_mode!r}; expected random or temporal",
+            next_command="ml-cli calibrate quantile --help",
+        )
+    n_rows = truth.size
+    if calib_mode == "random":
+        order = np.random.default_rng(seed).permutation(n_rows)
+    else:
+        order = np.arange(n_rows)
+    n_cal = max(1, min(n_rows - 1, int(round(n_rows * calib_frac))))
+    cal_index, test_index = order[:n_cal], order[n_cal:]
+    try:
+        calibrator = calibration.QuantileIsotonicCalibrator(level=level, n_bins=n_bins)
+        calibrator.fit(predictions[cal_index], truth[cal_index])
+        calibrated = calibrator.predict(predictions[test_index])
+    except ValueError as exc:
+        _fail(str(exc), next_command="ml-cli calibrate quantile --help")
+    before_pred = predictions[test_index]
+    after_truth = truth[test_index]
+    _emit(
+        {
+            "n": int(n_rows),
+            "n_cal": int(cal_index.size),
+            "n_test": int(test_index.size),
+            "level": float(level),
+            "calib_mode": calib_mode,
+            "bins": int(n_bins),
+            "before": {
+                "coverage": float(np.mean(after_truth <= before_pred)),
+                "pinball": float(pinball_loss(after_truth, before_pred, level)),
+            },
+            "after": {
+                "coverage": float(np.mean(after_truth <= calibrated)),
+                "pinball": float(pinball_loss(after_truth, calibrated, level)),
+            },
         }
     )
 
@@ -550,9 +678,21 @@ def conformal_report(
     ],
     true_col: str = typer.Option(..., "--true-col", help="Ground-truth column"),
     proba_cols: str = typer.Option(
-        ..., "--proba-cols", help="Probability columns, one per class"
+        None, "--proba-cols", help="Probability columns, one per class"
     ),
-    classes: str = typer.Option(..., "--classes", help="Class order, comma separated"),
+    classes: str = typer.Option(None, "--classes", help="Class order, comma separated"),
+    task: str = typer.Option(
+        "classification", "--task", help="classification | regression"
+    ),
+    lo_col: str = typer.Option(
+        None, "--lo-col", help="Lower quantile column (regression)"
+    ),
+    hi_col: str = typer.Option(
+        None, "--hi-col", help="Upper quantile column (regression)"
+    ),
+    calib_mode: str = typer.Option(
+        "random", "--calib-mode", help="random | temporal (regression)"
+    ),
     levels: str = typer.Option(
         "0.8,0.9,0.95", "--levels", help="Confidence levels, comma separated"
     ),
@@ -575,26 +715,107 @@ def conformal_report(
         help="Seed for the calibration split shuffle and the APS/RAPS randomisation",
     ),
 ) -> None:
-    """Conformal coverage and set size over a grid of levels.
+    """Conformal coverage and set size (classification) or intervals (regression).
 
-    Default is the calibration-preserving randomised APS/RAPS score; pass
-    --no-randomized for the deterministic (over-covering) variant.
+    Classification uses the calibration-preserving randomised APS/RAPS score;
+    pass --no-randomized for the deterministic variant. Regression requires
+    --lo-col/--hi-col and supports --calib-mode temporal for ordered data
+    (calibration rows must precede test rows).
 
-    Outputs: n,n_cal,n_test,score,randomized,seed,curve[]{level,coverage,mean_set_size,empty_rate}
+    Outputs classification:
+    n,n_cal,n_test,score,randomized,seed,curve[]{level,coverage,mean_set_size,empty_rate}
+    Outputs regression:
+    n,n_cal,n_test,calib_mode,curve[]{level,coverage,mean_width,winkler}
     """
     import numpy as np
     from ml_tool import conformal
+    from ml_tool.metrics import winkler_score
 
     frame = _read_csv(csv)
-    columns = _split_list(proba_cols)
-    labels = _parse_labels(classes) or []
-    proba = _matrix(frame, columns, "ml-cli conformal report")
     grid = _float_list(levels, "levels")
     if not 0.0 < calib_frac < 1.0:
         _fail(
             "--calib-frac must be in (0, 1)",
             next_command="ml-cli conformal report --help",
         )
+    if task == "regression":
+        if not lo_col or not hi_col:
+            _fail(
+                "--task regression requires --lo-col and --hi-col",
+                next_command="ml-cli conformal report --help",
+            )
+        if calib_mode not in {"random", "temporal"}:
+            _fail(
+                f"unknown --calib-mode {calib_mode!r}; expected random or temporal",
+                next_command="ml-cli conformal report --help",
+            )
+        _require_columns(frame, [true_col, lo_col, hi_col], "ml-cli conformal report")
+        truth = np.asarray(frame[true_col].cast(pl.Float64).to_numpy(), dtype=float)
+        low = np.asarray(frame[lo_col].cast(pl.Float64).to_numpy(), dtype=float)
+        high = np.asarray(frame[hi_col].cast(pl.Float64).to_numpy(), dtype=float)
+        if not (
+            np.all(np.isfinite(truth))
+            and np.all(np.isfinite(low))
+            and np.all(np.isfinite(high))
+        ):
+            _fail(
+                "regression columns contain NaN or infinite values",
+                next_command="ml-cli conformal report --help",
+            )
+        n_rows = truth.size
+        if calib_mode == "random":
+            order = np.random.default_rng(seed).permutation(n_rows)
+        else:
+            order = np.arange(n_rows)
+        n_cal = max(1, min(n_rows - 1, int(round(n_rows * calib_frac))))
+        cal_index, test_index = order[:n_cal], order[n_cal:]
+        curve_rows: list[dict[str, Any]] = []
+        for level in grid:
+            try:
+                cqr = conformal.ConformalizedQuantileRegressor(confidence_level=level)
+                cqr.conformalize(low[cal_index], high[cal_index], truth[cal_index])
+                test_lo, test_hi = cqr.predict_interval(
+                    low[test_index], high[test_index]
+                )
+                interval = conformal.interval_metrics(
+                    truth[test_index], test_lo, test_hi
+                )
+                score_value = winkler_score(
+                    truth[test_index], test_lo, test_hi, 1.0 - level
+                )
+            except ValueError as exc:
+                _fail(str(exc), next_command="ml-cli conformal report --help")
+            curve_rows.append(
+                {
+                    "level": float(level),
+                    "coverage": interval["coverage"],
+                    "mean_width": interval["mean_width"],
+                    "winkler": score_value,
+                }
+            )
+        _emit(
+            {
+                "n": int(n_rows),
+                "n_cal": int(cal_index.size),
+                "n_test": int(test_index.size),
+                "calib_mode": calib_mode,
+                "curve": curve_rows,
+            }
+        )
+        return
+    if task != "classification":
+        _fail(
+            f"unknown task {task!r}; expected classification or regression",
+            next_command="ml-cli conformal report --help",
+        )
+    if not proba_cols or not classes:
+        _fail(
+            "--proba-cols and --classes are required for classification",
+            next_command="ml-cli conformal report --help",
+        )
+    columns = _split_list(proba_cols)
+    labels = _parse_labels(classes) or []
+    proba = _matrix(frame, columns, "ml-cli conformal report")
     n_rows = len(frame)
     rng = np.random.default_rng(seed)
     order = rng.permutation(n_rows)
@@ -631,6 +852,6 @@ def conformal_report(
             "score": score,
             "randomized": effective,
             "seed": seed,
-            "curve": curve.to_dict("records"),
+            "curve": curve.to_dicts(),
         }
     )

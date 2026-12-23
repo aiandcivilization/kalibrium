@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 import numpy as np
-import pandas as pd
+import polars as pl
 
 # Metrics recomputable from a confusion matrix. Probabilistic metrics (log loss,
 # Brier, ROC-AUC, ECE) need the per-row probabilities, which are not stored in
@@ -44,14 +44,19 @@ def confusion_from_split(
     path = Path(run_dir) / split / "confusion.csv"
     if not path.is_file():
         return None
-    frame = pd.read_csv(path, index_col=0)
-    matrix = frame.to_numpy(dtype=float)
+    frame = pl.read_csv(path)
+    if frame.width < 2:
+        return None
+    labels = [str(label) for label in frame[:, 0].to_list()]
+    matrix = frame.select(frame.columns[1:]).to_numpy().astype(float, copy=False)
     if matrix.size == 0:
         return None
-    return matrix, [str(label) for label in frame.index]
+    return matrix, labels
 
 
-def metrics_from_confusion(matrix: np.ndarray, labels: Sequence[str]) -> dict[str, float]:
+def metrics_from_confusion(
+    matrix: np.ndarray, labels: Sequence[str]
+) -> dict[str, float]:
     """Hard-label metrics from a confusion matrix.
 
     Mirrors ``ml_tool.metrics.classification_metrics`` for the keys in
@@ -123,9 +128,7 @@ def bootstrap_ci(
     for index in range(n_boot):
         resample = rng.multinomial(int(total), probabilities).reshape(cells.shape)
         draws[index] = metrics_from_confusion(resample, labels)[metric]
-    lower, upper = np.percentile(
-        draws, [(1 - level) * 50, (1 + level) * 50]
-    )
+    lower, upper = np.percentile(draws, [(1 - level) * 50, (1 + level) * 50])
     return {
         "value": values[metric],
         "lo": float(lower),

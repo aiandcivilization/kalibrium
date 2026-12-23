@@ -231,7 +231,7 @@ def _plot_leaderboard(
     title: str | None,
     out: Path | None,
 ) -> None:
-    import pandas as pd
+    import polars as pl
 
     if not metric:
         _fail("leaderboard needs --metric", next_command="ml-cli run list")
@@ -242,19 +242,24 @@ def _plot_leaderboard(
             f"no run logged metric {metric!r}; try `ml-cli run list --experiment {experiment or '<exp>'}`",
             next_command="ml-cli run list",
         )
-    frame = pd.DataFrame(rows)
-    frame["label"] = [
-        f"{name} ({run_id[:6]})"
-        for name, run_id in zip(frame["name"], frame["run_id"], strict=False)
-    ]
+    frame = pl.DataFrame(rows)
+    frame = frame.with_columns(
+        pl.Series(
+            "label",
+            [
+                f"{name} ({run_id[:6]})"
+                for name, run_id in zip(frame["name"], frame["run_id"], strict=False)
+            ],
+        )
+    )
     lower = (
         _metric_lower_is_better(metric) if lower_is_better is None else lower_is_better
     )
     focus = highlight
     if focus is None and not lower:
-        focus = frame.loc[frame["value"].idxmax(), "label"]
+        focus = str(frame["label"][int(frame["value"].arg_max())])
     elif focus is None:
-        focus = frame.loc[frame["value"].idxmin(), "label"]
+        focus = str(frame["label"][int(frame["value"].arg_min())])
     fig = plots.plot_leaderboard(
         frame,
         "label",
@@ -277,7 +282,7 @@ def _plot_checkpoint_benchmark(
 ) -> None:
     import json
 
-    import pandas as pd
+    import polars as pl
 
     store = _store()
     checkpoints = store.checkpoint_rows(experiment)
@@ -325,7 +330,7 @@ def _plot_checkpoint_benchmark(
             "checkpoints carry no metrics.json value; log metrics before save_checkpoint",
             next_command="ml-cli ckpt show <ref>",
         )
-    frame = pd.DataFrame(records)
+    frame = pl.DataFrame(records)
     wanted = _split_list(metrics_cols)
     if wanted:
         missing = [column for column in wanted if column not in frame.columns]
@@ -354,19 +359,21 @@ def _plot_checkpoint_benchmark(
             "no metric column available for the benchmark",
             next_command="ml-cli plot checkpoint-benchmark --help",
         )
-    frame = frame.dropna(subset=chosen, how="all")
-    if frame.empty:
+    frame = frame.filter(
+        pl.any_horizontal([pl.col(column).is_not_null() for column in chosen])
+    )
+    if frame.is_empty():
         _fail(
             "no checkpoint has a value for the chosen metrics",
             next_command="ml-cli plot checkpoint-benchmark --help",
         )
     seen: dict[str, int] = {}
     labels = []
-    for index, label in enumerate(frame["label"].astype(str)):
+    for index, label in enumerate(frame["label"].cast(pl.String)):
         count = seen.get(label, 0) + 1
         seen[label] = count
         labels.append(label if count == 1 else f"{label}#{index}")
-    frame = frame.assign(label=labels)
+    frame = frame.with_columns(pl.Series("label", labels))
 
     focus = None
     if highlight:
@@ -394,5 +401,3 @@ def _plot_checkpoint_benchmark(
         lower_is_better=directions,
     )
     _save_figure(fig, "checkpoint-benchmark", out, experiment)
-
-

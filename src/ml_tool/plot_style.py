@@ -185,7 +185,9 @@ def register_fonts() -> dict[str, Any]:
     chosen = ""
     chosen_path = ""
     for family in FONT_FALLBACKS:
-        matches = [entry for entry in font_manager.fontManager.ttflist if entry.name == family]
+        matches = [
+            entry for entry in font_manager.fontManager.ttflist if entry.name == family
+        ]
         if not matches:
             continue
         stack.append(family)
@@ -196,7 +198,9 @@ def register_fonts() -> dict[str, Any]:
         chosen, chosen_path = "DejaVu Sans", ""
         stack = ["DejaVu Sans"]
 
-    tabular = any(entry.name == TABULAR_FAMILY for entry in font_manager.fontManager.ttflist)
+    tabular = any(
+        entry.name == TABULAR_FAMILY for entry in font_manager.fontManager.ttflist
+    )
     _FONT_STATE.update(
         {
             "family": chosen,
@@ -204,7 +208,9 @@ def register_fonts() -> dict[str, Any]:
             "path": chosen_path,
             "bundled": Path(chosen_path).parent == _FONT_DIR if chosen_path else False,
             "tabular": tabular,
-            "available": [name for name in (FONT_FAMILY, TABULAR_FAMILY) if name in available],
+            "available": [
+                name for name in (FONT_FAMILY, TABULAR_FAMILY) if name in available
+            ],
         }
     )
     return dict(_FONT_STATE)
@@ -229,7 +235,9 @@ def tabular_family() -> str:
     return TABULAR_FAMILY if _FONT_STATE["tabular"] else str(_FONT_STATE["family"])
 
 
-def numeric_properties(size: float | None = None, weight: str = "normal") -> dict[str, Any]:
+def numeric_properties(
+    size: float | None = None, weight: str = "normal"
+) -> dict[str, Any]:
     """``fontproperties`` kwargs for a numeric label (tabular when available)."""
     props: dict[str, Any] = {"family": tabular_family(), "weight": weight}
     if size is not None:
@@ -522,7 +530,9 @@ def frame(
         for axis in axes:
             legend = axis.get_legend()
             if legend is not None:
-                box = legend.get_window_extent(renderer).transformed(fig.transFigure.inverted())
+                box = legend.get_window_extent(renderer).transformed(
+                    fig.transFigure.inverted()
+                )
                 top = max(top, float(box.y1))
             if axis.get_title(loc="left"):
                 left_title = getattr(axis, "_left_title", None)
@@ -676,11 +686,32 @@ def format_periods(periods: Sequence[Any]) -> list[str]:
     """Short period labels: ``Jan`` / ``Jan 25`` / ``2025-01`` / ``12``."""
     import datetime as _datetime
 
-    import pandas as pd
-
     if len(periods) == 0:
         return []
     first = periods[0]
+
+    def _parse(value: Any) -> _datetime.datetime | None:
+        if isinstance(value, _datetime.datetime):
+            return value
+        if isinstance(value, _datetime.date):
+            midnight = _datetime.time()
+            return _datetime.datetime.combine(
+                _datetime.date(value.year, value.month, value.day), midnight
+            )
+        if isinstance(value, np.datetime64):
+            item = value.astype("datetime64[us]").item()
+            return item if isinstance(item, _datetime.datetime) else None
+        if isinstance(value, str):
+            text = value.strip().replace("/", "-")
+            if re.fullmatch(r"\d{4}-\d{1,2}", text):
+                text = f"{text}-01"
+            try:
+                return _datetime.datetime.fromisoformat(text)
+            except ValueError:
+                return None
+        return None
+
+    stamps: list[_datetime.datetime] | None = None
     if isinstance(first, str):
         sample = str(first).strip()
         looks_like_date = bool(
@@ -688,14 +719,15 @@ def format_periods(periods: Sequence[Any]) -> list[str]:
             or re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}.*", sample)
         )
         if looks_like_date:
-            stamps = pd.to_datetime(list(periods), errors="coerce")
-            if bool(pd.notna(stamps).all()):
-                same_year = stamps.year.nunique() == 1
-                fmt = _MONTH_FMT if same_year else f"{_MONTH_FMT} %y"
-                return [stamp.strftime(fmt) for stamp in stamps]
-    if isinstance(first, (pd.Timestamp, _datetime.datetime, np.datetime64)):
-        stamps = pd.to_datetime(list(periods))
-        same_year = stamps.year.nunique() == 1
+            parsed = [_parse(period) for period in periods]
+            if all(stamp is not None for stamp in parsed):
+                stamps = [stamp for stamp in parsed if stamp is not None]
+    elif isinstance(first, (_datetime.date, np.datetime64)):
+        parsed = [_parse(period) for period in periods]
+        if all(stamp is not None for stamp in parsed):
+            stamps = [stamp for stamp in parsed if stamp is not None]
+    if stamps is not None:
+        same_year = len({stamp.year for stamp in stamps}) == 1
         fmt = _MONTH_FMT if same_year else f"{_MONTH_FMT} %y"
         return [stamp.strftime(fmt) for stamp in stamps]
     if isinstance(first, (int, float, np.integer, np.floating)):
@@ -973,9 +1005,11 @@ def contrast_ratio(a: str, b: str) -> float:
 
 def readable_on(color: str) -> str:
     """Best text colour on a filled cell: white or near-black, WCAG-aware."""
-    return "#ffffff" if contrast_ratio("#ffffff", color) >= contrast_ratio(
-        TEXT_PRIMARY, color
-    ) else TEXT_PRIMARY
+    return (
+        "#ffffff"
+        if contrast_ratio("#ffffff", color) >= contrast_ratio(TEXT_PRIMARY, color)
+        else TEXT_PRIMARY
+    )
 
 
 def accent_colors(
@@ -1219,7 +1253,9 @@ def _to_linear(rgb: np.ndarray) -> np.ndarray:
 
 
 def _to_srgb(rgb: np.ndarray) -> np.ndarray:
-    return np.where(rgb <= 0.0031308, rgb * 12.92, 1.055 * np.power(rgb, 1 / 2.4) - 0.055)
+    return np.where(
+        rgb <= 0.0031308, rgb * 12.92, 1.055 * np.power(rgb, 1 / 2.4) - 0.055
+    )
 
 
 def simulate_cvd(image: np.ndarray, kind: str) -> np.ndarray:
@@ -1282,7 +1318,9 @@ def cvd_check(
     return target
 
 
-def cvd_report(paths: Iterable[str | Path], out_dir: str | Path | None = None) -> list[Path]:
+def cvd_report(
+    paths: Iterable[str | Path], out_dir: str | Path | None = None
+) -> list[Path]:
     """Run :func:`cvd_check` over every PNG in ``paths``."""
     written: list[Path] = []
     for path in paths:

@@ -77,7 +77,7 @@ ROLES = ("train", "valid", "test", "calib")
 #: is both sufficient and deterministic.
 CORE_REQUIREMENTS = (
     "numpy",
-    "pandas",
+    "polars",
     "pyarrow",
     "pydantic>=2.7",
     "python-toon",

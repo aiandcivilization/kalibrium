@@ -169,17 +169,27 @@ def technique_batch_size(
         help="Optional local/cached Hugging Face model ID or config folder to inspect layers & hidden_size",
     ),
     params_b: float = typer.Option(
-        0.6, "--params-b", help="Model parameter count in billions (used when --model is omitted)"
+        0.6,
+        "--params-b",
+        help="Model parameter count in billions (used when --model is omitted)",
     ),
     layers: Optional[int] = typer.Option(
-        None, "--layers", help="Override transformer layer count (auto-scaled from --params-b if omitted)"
+        None,
+        "--layers",
+        help="Override transformer layer count (auto-scaled from --params-b if omitted)",
     ),
     hidden_size: Optional[int] = typer.Option(
-        None, "--hidden-size", help="Override hidden dimension (auto-scaled from --params-b if omitted)"
+        None,
+        "--hidden-size",
+        help="Override hidden dimension (auto-scaled from --params-b if omitted)",
     ),
-    max_length: int = typer.Option(256, "--max-length", help="Training sequence max_length"),
+    max_length: int = typer.Option(
+        256, "--max-length", help="Training sequence max_length"
+    ),
     target_effective_batch: int = typer.Option(
-        32, "--target-effective-batch", help="Desired effective batch size (train_batch_size * grad_accum)"
+        32,
+        "--target-effective-batch",
+        help="Desired effective batch size (train_batch_size * grad_accum)",
     ),
     dtype: str = typer.Option(
         "bf16", "--dtype", help="Compute precision: bf16 | fp16 | fp8 | fp32"

@@ -33,15 +33,20 @@ def register_plot_command(app: typer.Typer) -> None:
             help="confusion | by-period | reliability | coverage | learning-curve | leaderboard | checkpoint-benchmark",
         ),
         csv: Annotated[
-            Path | None, typer.Option("--csv", help="Input CSV/parquet (CSV-driven kinds)")
+            Path | None,
+            typer.Option("--csv", help="Input CSV/parquet (CSV-driven kinds)"),
         ] = None,
         true_col: str = typer.Option(None, "--true-col", help="Ground-truth column"),
         pred_col: str = typer.Option(None, "--pred-col", help="Predicted label column"),
-        labels: str = typer.Option(None, "--labels", help="Label order, comma separated"),
+        labels: str = typer.Option(
+            None, "--labels", help="Label order, comma separated"
+        ),
         period_col: str = typer.Option(
             None, "--period-col", help="Period column (by-period)"
         ),
-        value_col: str = typer.Option(None, "--value-col", help="Value column (by-period)"),
+        value_col: str = typer.Option(
+            None, "--value-col", help="Value column (by-period)"
+        ),
         lo_col: str = typer.Option(None, "--lo-col", help="Lower CI column"),
         hi_col: str = typer.Option(None, "--hi-col", help="Upper CI column"),
         n_col: str = typer.Option(None, "--n-col", help="Sample-size column"),
@@ -50,12 +55,16 @@ def register_plot_command(app: typer.Typer) -> None:
         reference: float = typer.Option(
             None, "--reference", help="Reference line (by-period)"
         ),
-        proba_cols: str = typer.Option(None, "--proba-cols", help="Probability columns"),
+        proba_cols: str = typer.Option(
+            None, "--proba-cols", help="Probability columns"
+        ),
         classes: str = typer.Option(None, "--classes", help="Class order"),
         bins: int = typer.Option(15, "--bins", help="Reliability bins"),
         levels: str = typer.Option("0.8,0.9,0.95", "--levels", help="Coverage levels"),
         score: str = typer.Option("lac", "--score", help="lac | aps | raps"),
-        calib_frac: float = typer.Option(0.5, "--calib-frac", help="Calibration fraction"),
+        calib_frac: float = typer.Option(
+            0.5, "--calib-frac", help="Calibration fraction"
+        ),
         randomized: bool | None = typer.Option(
             None,
             "--randomized/--no-randomized",
@@ -82,13 +91,17 @@ def register_plot_command(app: typer.Typer) -> None:
             help="Metric direction (default: inferred per metric)",
         ),
         triple: bool = typer.Option(
-            False, "--triple", help="Legacy confusion panel (counts + recall + precision)"
+            False,
+            "--triple",
+            help="Legacy confusion panel (counts + recall + precision)",
         ),
         counts: bool = typer.Option(
             False, "--counts", help="Raw count matrix instead of recall + precision"
         ),
         title: str = typer.Option(None, "--title", help="Figure title"),
-        out: Annotated[Path | None, typer.Option("--out", help="Output PNG path")] = None,
+        out: Annotated[
+            Path | None, typer.Option("--out", help="Output PNG path")
+        ] = None,
     ) -> None:
         """Render one chart to a PNG and print its path.
 
@@ -110,7 +123,9 @@ def register_plot_command(app: typer.Typer) -> None:
             )
         elif kind == "by-period":
             if csv is None:
-                _fail("--csv is required for by-period", next_command="ml-cli plot --help")
+                _fail(
+                    "--csv is required for by-period", next_command="ml-cli plot --help"
+                )
             frame = _read_csv(csv)
             _require_columns(
                 frame,
@@ -137,7 +152,10 @@ def register_plot_command(app: typer.Typer) -> None:
             _save_figure(fig, kind, out, experiment)
         elif kind == "reliability":
             if csv is None:
-                _fail("--csv is required for reliability", next_command="ml-cli plot --help")
+                _fail(
+                    "--csv is required for reliability",
+                    next_command="ml-cli plot --help",
+                )
             _plot_reliability(
                 plots,
                 _read_csv(csv),
@@ -151,7 +169,9 @@ def register_plot_command(app: typer.Typer) -> None:
             )
         elif kind == "coverage":
             if csv is None:
-                _fail("--csv is required for coverage", next_command="ml-cli plot --help")
+                _fail(
+                    "--csv is required for coverage", next_command="ml-cli plot --help"
+                )
             _plot_coverage(
                 plots,
                 _read_csv(csv),
@@ -188,4 +208,3 @@ def register_plot_command(app: typer.Typer) -> None:
                 f"unknown plot kind {kind!r}; expected confusion, by-period, reliability, coverage, learning-curve, leaderboard or checkpoint-benchmark",
                 next_command="ml-cli plot --help",
             )
-

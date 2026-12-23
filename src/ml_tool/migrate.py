@@ -102,20 +102,33 @@ def migrate_layout(
         experiments.add(experiment)
         target = layout.results_dir(root, experiment) / source.name
         moves.append(
-            {"kind": "run", "id": row["id"], "experiment": experiment,
-             "from": str(source), "to": str(target)}
+            {
+                "kind": "run",
+                "id": row["id"],
+                "experiment": experiment,
+                "from": str(source),
+                "to": str(target),
+            }
         )
 
     for row in store.checkpoint_rows():
         source = store.abs(str(row["path"]))
-        if not source.is_dir() or source.resolve().parent != legacy_checkpoints.resolve():
+        if (
+            not source.is_dir()
+            or source.resolve().parent != legacy_checkpoints.resolve()
+        ):
             continue
         experiment = str(row["experiment"])
         experiments.add(experiment)
         target = layout.checkpoints_dir(root, experiment) / source.name
         moves.append(
-            {"kind": "checkpoint", "id": row["id"], "experiment": experiment,
-             "from": str(source), "to": str(target)}
+            {
+                "kind": "checkpoint",
+                "id": row["id"],
+                "experiment": experiment,
+                "from": str(source),
+                "to": str(target),
+            }
         )
 
     figures = root / "reports" / "figures"
@@ -129,8 +142,13 @@ def migrate_layout(
         for source in sorted(source_dir.rglob("*.png")):
             target = _unique_file(target_dir, source.name, prefix=f"{section}_")
             graph_moves.append(
-                {"kind": "graph", "section": section, "experiment": experiment,
-                 "from": str(source), "to": str(target)}
+                {
+                    "kind": "graph",
+                    "section": section,
+                    "experiment": experiment,
+                    "from": str(source),
+                    "to": str(target),
+                }
             )
 
     applied: list[dict[str, Any]] = []
@@ -156,9 +174,7 @@ def migrate_layout(
             source = Path(move["from"])
             target_dir = Path(move["to"]).parent
             target_dir.mkdir(parents=True, exist_ok=True)
-            target = _unique_file(
-                target_dir, source.name, prefix=f"{move['section']}_"
-            )
+            target = _unique_file(target_dir, source.name, prefix=f"{move['section']}_")
             shutil.move(str(source), str(target))
             move["to"] = str(target)
             moved_graphs.append(move)
@@ -204,7 +220,9 @@ def migrate_layout(
                 link.unlink()
             elif link.is_dir():
                 shutil.rmtree(link)
-            link.symlink_to(os.path.relpath(target, link.parent), target_is_directory=True)
+            link.symlink_to(
+                os.path.relpath(target, link.parent), target_is_directory=True
+            )
             aliases.append({"alias": name, "link": str(link), "target": str(target)})
 
     if apply:
@@ -227,9 +245,13 @@ def migrate_layout(
         "readmes": readmes,
         "aliases": aliases,
         "legacy": {
-            "runs_left": len(list(legacy_runs.iterdir())) if legacy_runs.is_dir() else 0,
+            "runs_left": len(list(legacy_runs.iterdir()))
+            if legacy_runs.is_dir()
+            else 0,
             "checkpoints_left": metadata_count(legacy_checkpoints),
-            "figures_left": len(list(figures.rglob("*.png"))) if figures.is_dir() else 0,
+            "figures_left": len(list(figures.rglob("*.png")))
+            if figures.is_dir()
+            else 0,
         },
     }
 
@@ -238,7 +260,13 @@ def metadata_count(directory: Path) -> int:
     """Count real directories (never symlinks) in a legacy checkpoint root."""
     if not directory.is_dir():
         return 0
-    return len([path for path in directory.iterdir() if path.is_dir() and not path.is_symlink()])
+    return len(
+        [
+            path
+            for path in directory.iterdir()
+            if path.is_dir() and not path.is_symlink()
+        ]
+    )
 
 
 def _readme_stub(name: str) -> str:

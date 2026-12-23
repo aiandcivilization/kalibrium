@@ -54,7 +54,9 @@ def tune_multilabel_thresholds(
     truth = (_to_binary_matrix(y_true, "y_true") > 0.5).astype(int)
     scores = _to_binary_matrix(proba, "proba")
     if truth.shape != scores.shape:
-        raise ValueError(f"shape mismatch: y_true {truth.shape} vs proba {scores.shape}")
+        raise ValueError(
+            f"shape mismatch: y_true {truth.shape} vs proba {scores.shape}"
+        )
     if grid < 2 or not 0.0 <= low < high <= 1.0:
         raise ValueError(f"invalid grid bounds: grid={grid}, low={low}, high={high}")
 

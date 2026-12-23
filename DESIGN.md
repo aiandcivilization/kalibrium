@@ -1,6 +1,6 @@
 # ml-cli design contract (shared by all implementation batches)
 
-Tool folder: `~/.god-tier-cli/tools/ml_tool/` (package `src/ml_tool/`, venv `.venv`, Python 3.13).
+Repository: `https://github.com/aiandcivilization/ml-tool` (local clone `~/ml-tool`, package `src/ml_tool/`, venv `.venv`, Python 3.13). The legacy `~/.god-tier-cli/tools/ml_tool/` copy is archived and must not be edited.
 Research input: `~/ml_research_repos/RESEARCH_REPORT.md` (read sections b and c).
 Already written, do not rewrite (extend only if needed): `ontology.py` (Pydantic V2 objects),
 `store.py` (SQLite access, `Store`, `find_root`, `now_iso`), `sql/001_init.sql` (schema).

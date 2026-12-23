@@ -9,11 +9,12 @@ from __future__ import annotations
 import hashlib
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+import polars as pl
 
 if TYPE_CHECKING:
     import numpy as np
-    import pandas as pd
 
 _READ_CHUNK = 1024 * 1024
 
@@ -39,37 +40,78 @@ def text_sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def schema_json(df: pd.DataFrame) -> str:
-    """Return a canonical JSON object mapping sorted column names to dtypes."""
+# Polars dtype -> pandas-style name, so schema_json output stays comparable
+# with the pandas-era digests wherever the name maps cleanly. The digest
+# payload itself is versioned (see dataset_digest): polars row hashes are a
+# different function of the cells than the pandas object hash, so old
+# pandas digests must never collide with new ones.
+_DTYPE_NAMES: dict[Any, str] = {
+    pl.Int8: "int8",
+    pl.Int16: "int16",
+    pl.Int32: "int32",
+    pl.Int64: "int64",
+    pl.UInt8: "uint8",
+    pl.UInt16: "uint16",
+    pl.UInt32: "uint32",
+    pl.UInt64: "uint64",
+    pl.Float32: "float32",
+    pl.Float64: "float64",
+    pl.Boolean: "bool",
+    pl.Utf8: "object",
+    pl.String: "object",
+    pl.Categorical: "category",
+    pl.Date: "datetime64[ns]",
+    pl.Null: "object",
+}
+
+_DIGEST_VERSION = b"polars-hash-v1\0"
+
+
+def schema_json(df: pl.DataFrame) -> str:
+    """Return a canonical JSON object mapping sorted column names to dtypes.
+
+    Args:
+        df: Frame whose schema is serialised.
+
+    Returns:
+        JSON mapping each sorted column name to its pandas-style dtype name
+        (see _DTYPE_NAMES); unmapped dtypes fall back to str(dtype).
+    """
     columns = sorted(df.columns, key=str)
-    schema = {str(name): str(df[name].dtype) for name in columns}
+    schema = {
+        str(name): (
+            "datetime64[ns]"
+            if isinstance(df.schema[name], pl.Datetime)
+            else _DTYPE_NAMES.get(df.schema[name], str(df.schema[name]).lower())
+        )
+        for name in columns
+    }
     return json.dumps(schema, sort_keys=True, separators=(",", ":"))
 
 
-def row_hashes(df: pd.DataFrame) -> np.ndarray:
+def row_hashes(df: pl.DataFrame) -> np.ndarray:
     """Return one uint64 hash per row, computed on sorted column names.
 
-    The row index is ignored, so the same rows in another order produce the same
-    multiset of hashes. ``pd.util.hash_pandas_object`` handles nulls and mixed
+    The row order is ignored, so the same rows in another order produce the same
+    multiset of hashes. ``pl.DataFrame.hash_rows`` handles nulls and mixed
     dtypes.
 
     Args:
         df: Frame to hash.
 
     Returns:
-        A one-dimensional ``uint64`` array of length ``len(df)``.
+        A one-dimensional ``uint64`` array of length ``df.height``.
     """
     import numpy as np
-    import pandas as pd
 
     columns = sorted(df.columns, key=str)
-    if not columns or len(df) == 0:
+    if not columns or df.height == 0:
         return np.empty(0, dtype=np.uint64)
-    hashed = pd.util.hash_pandas_object(df.loc[:, columns], index=False)
-    return hashed.to_numpy(dtype=np.uint64, copy=False)
+    hashed = df.select(columns).hash_rows(seed=0)
+    return hashed.to_numpy().astype(np.uint64, copy=False)
 
 
-def dataset_digest(df: pd.DataFrame) -> str:
+def dataset_digest(df: pl.DataFrame) -> str:
     """Return a 12-hex-character, order-insensitive content digest.
 
     The digest is ``sha256(schema_json + sorted row hashes)[:12]``. It covers
@@ -84,5 +126,7 @@ def dataset_digest(df: pd.DataFrame) -> str:
     import numpy as np
 
     hashes = np.sort(row_hashes(df))
-    payload = schema_json(df).encode("utf-8") + b"\0" + hashes.tobytes()
+    payload = (
+        _DIGEST_VERSION + schema_json(df).encode("utf-8") + b"\0" + hashes.tobytes()
+    )
     return hashlib.sha256(payload).hexdigest()[:12]

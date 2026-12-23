@@ -11,7 +11,7 @@ from __future__ import annotations
 import importlib
 from typing import Any
 
-__version__ = "0.3.1"
+__version__ = "0.4.0"
 
 _LAZY_SUBMODULES: frozenset[str] = frozenset(
     {
@@ -57,6 +57,7 @@ _LAZY_SUBMODULES: frozenset[str] = frozenset(
         "technique_trainer",
         "techniques",
         "thresholds",
+        "timeseries",
         "tracking",
     }
 )
@@ -68,15 +69,24 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "ExplicitSplitter": ("ml_tool.splits", "ExplicitSplitter"),
     "RandomSplitter": ("ml_tool.splits", "RandomSplitter"),
     "TemporalSplitter": ("ml_tool.splits", "TemporalSplitter"),
+    "WalkForwardSplitter": ("ml_tool.splits", "WalkForwardSplitter"),
+    "PurgedTimeSeriesSplitter": ("ml_tool.splits", "PurgedTimeSeriesSplitter"),
+    "audit_temporal_split": ("ml_tool.splits", "audit_temporal_split"),
     "KFoldSplitter": ("ml_tool.splits", "KFoldSplitter"),
     "SplitPlan": ("ml_tool.splits", "SplitPlan"),
     "SplitError": ("ml_tool.splits", "SplitError"),
+    "TimeSeriesFeatureSpec": ("ml_tool.timeseries", "TimeSeriesFeatureSpec"),
+    "add_time_series_features": ("ml_tool.timeseries", "add_time_series_features"),
+    "audit_feature_leakage": ("ml_tool.timeseries", "audit_feature_leakage"),
     # Tracking & persistence
     "Store": ("ml_tool.store", "Store"),
     "ProjectNotFound": ("ml_tool.store", "ProjectNotFound"),
     "Tracker": ("ml_tool.tracking", "Tracker"),
     "RunHandle": ("ml_tool.tracking", "RunHandle"),
-    "CheckpointPublication": ("ml_tool.checkpoint_publication", "CheckpointPublication"),
+    "CheckpointPublication": (
+        "ml_tool.checkpoint_publication",
+        "CheckpointPublication",
+    ),
     # Calibration, thresholding & conformal
     "BaseCalibrator": ("ml_tool.calibration", "BaseCalibrator"),
     "TemperatureScaler": ("ml_tool.calibration", "TemperatureScaler"),
@@ -89,7 +99,9 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     ),
     "BetaCalibrator": ("ml_tool.calibration", "BetaCalibrator"),
     "VennAbersCalibrator": ("ml_tool.calibration", "VennAbersCalibrator"),
+    "QuantileIsotonicCalibrator": ("ml_tool.calibration", "QuantileIsotonicCalibrator"),
     "CALIBRATORS": ("ml_tool.calibration", "CALIBRATORS"),
+    "REGRESSION_CALIBRATORS": ("ml_tool.calibration", "REGRESSION_CALIBRATORS"),
     "MultilabelPlattCalibrator": (
         "ml_tool.multilabel_thresholds",
         "MultilabelPlattCalibrator",
@@ -105,6 +117,12 @@ _LAZY_EXPORTS: dict[str, tuple[str, str]] = {
     "ConformalizedQuantileRegressor": (
         "ml_tool.conformal",
         "ConformalizedQuantileRegressor",
+    ),
+    "ConformalPIDRegressor": ("ml_tool.conformal", "ConformalPIDRegressor"),
+    "WeightedConformalRegressor": ("ml_tool.conformal", "WeightedConformalRegressor"),
+    "EnsembleConformalQuantileRegressor": (
+        "ml_tool.conformal",
+        "EnsembleConformalQuantileRegressor",
     ),
     "PostProcessingPipeline": ("ml_tool.postprocess", "PostProcessingPipeline"),
     # Training, NLP, serving, probabilistic, HPO & pipelines

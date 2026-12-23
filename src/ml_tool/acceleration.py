@@ -59,7 +59,13 @@ ATTENTION_BACKENDS: tuple[str, ...] = (
     "kernels-community/flash-attn4",
 )
 KERNEL_SUITES: tuple[str, ...] = ("none", "auto", "liger", "quack")
-QUANTIZATION_METHODS: tuple[str, ...] = ("none", "int8_wo", "int4_wo", "fp8_wo", "fp8_dq")
+QUANTIZATION_METHODS: tuple[str, ...] = (
+    "none",
+    "int8_wo",
+    "int4_wo",
+    "fp8_wo",
+    "fp8_dq",
+)
 COMPILE_MODES: tuple[str, ...] = (
     "default",
     "reduce-overhead",
@@ -429,7 +435,9 @@ def compile_model(
 ) -> Any:
     """Compile a PyTorch module with ``torch.compile``."""
     if mode not in COMPILE_MODES:
-        raise ValueError(f"unknown compile_mode {mode!r}; expected one of {COMPILE_MODES}")
+        raise ValueError(
+            f"unknown compile_mode {mode!r}; expected one of {COMPILE_MODES}"
+        )
     import torch
 
     return torch.compile(model, mode=mode, fullgraph=fullgraph, dynamic=dynamic)
@@ -439,11 +447,19 @@ def apply_fp8_training(
     model: Any,
     *,
     recipe: str = "rowwise",
-    exclude_substrings: tuple[str, ...] = ("classifier", "score", "classification_head", "head", "lora_"),
+    exclude_substrings: tuple[str, ...] = (
+        "classifier",
+        "score",
+        "classification_head",
+        "head",
+        "lora_",
+    ),
 ) -> Any:
     """Convert backbone linear layers to ``torchao.float8`` while skipping heads/LoRA."""
     if recipe not in FP8_RECIPES:
-        raise ValueError(f"unknown fp8_recipe {recipe!r}; expected one of {FP8_RECIPES}")
+        raise ValueError(
+            f"unknown fp8_recipe {recipe!r}; expected one of {FP8_RECIPES}"
+        )
     try:
         from torchao.float8 import Float8LinearConfig, convert_to_float8_training
     except ModuleNotFoundError as exc:  # pragma: no cover - optional extra
@@ -452,12 +468,18 @@ def apply_fp8_training(
             "install with `pip install 'ml-tool[accel]'`"
         ) from exc
 
-    cfg = Float8LinearConfig.from_recipe_name(recipe) if hasattr(Float8LinearConfig, "from_recipe_name") else Float8LinearConfig()
+    cfg = (
+        Float8LinearConfig.from_recipe_name(recipe)
+        if hasattr(Float8LinearConfig, "from_recipe_name")
+        else Float8LinearConfig()
+    )
 
     def _module_filter(_mod: Any, fqn: str) -> bool:
         return not any(token in fqn for token in exclude_substrings)
 
-    return convert_to_float8_training(model, config=cfg, module_filter_fn=_module_filter)
+    return convert_to_float8_training(
+        model, config=cfg, module_filter_fn=_module_filter
+    )
 
 
 def _patch_liger_for_model(model: Any) -> bool:
@@ -483,13 +505,21 @@ def apply_training_kernels(model: Any, config: KernelAccelerationConfig) -> Any:
     """Apply configured kernel patching, Float8 linear training, and ``torch.compile``."""
     suite = config.kernel_suite
     if suite == "auto":
-        suite = "liger" if _has_package("liger_kernel") else ("quack" if _has_package("quack") else "none")
+        suite = (
+            "liger"
+            if _has_package("liger_kernel")
+            else ("quack" if _has_package("quack") else "none")
+        )
     if suite == "liger":
         _patch_liger_for_model(model)
     elif suite == "quack" and not _has_package("quack"):
-        raise ValueError("quack is not installed: install from `Dao-AILab/quack` (`pip install quack-kernels`)")
+        raise ValueError(
+            "quack is not installed: install from `Dao-AILab/quack` (`pip install quack-kernels`)"
+        )
     elif suite not in KERNEL_SUITES:
-        raise ValueError(f"unknown kernel_suite {suite!r}; expected one of {KERNEL_SUITES}")
+        raise ValueError(
+            f"unknown kernel_suite {suite!r}; expected one of {KERNEL_SUITES}"
+        )
 
     current = model
     if config.fp8_training:
@@ -619,11 +649,11 @@ def _extract_architecture_dims(
     if isinstance(cfg, dict) and cfg.get("num_params_b") is not None:
         detected_params_b = float(cfg["num_params_b"])
     scale = max(0.05, detected_params_b) / 0.6
-    resolved_layers = layers if layers is not None else max(6, round(28 * (scale**0.25)))
+    resolved_layers = (
+        layers if layers is not None else max(6, round(28 * (scale**0.25)))
+    )
     resolved_hidden = (
-        hidden
-        if hidden is not None
-        else _round_multiple(1024 * (scale**0.35), 128)
+        hidden if hidden is not None else _round_multiple(1024 * (scale**0.35), 128)
     )
     resolved_mlp = mlp if mlp is not None else resolved_hidden * 3
     return (
@@ -750,7 +780,9 @@ class BatchSizeEstimator:
         if self.target_effective_batch_size < 1:
             raise ValueError("target_effective_batch_size must be >= 1")
         if self.dtype.lower() not in _DTYPE_BYTES:
-            raise ValueError(f"unknown dtype {self.dtype!r}; expected one of {sorted(_DTYPE_BYTES)}")
+            raise ValueError(
+                f"unknown dtype {self.dtype!r}; expected one of {sorted(_DTYPE_BYTES)}"
+            )
         if self.quantization.lower() not in _TRAIN_QUANTIZATIONS:
             raise ValueError(
                 f"unknown quantization {self.quantization!r}; expected one of {_TRAIN_QUANTIZATIONS}"
@@ -818,7 +850,9 @@ class BatchSizeEstimator:
         mlp: int,
         grad_ckpt: bool,
     ) -> float:
-        seq = float(self.max_length) * (self.avg_length_ratio if self.padding_free else 1.0)
+        seq = float(self.max_length) * (
+            self.avg_length_ratio if self.padding_free else 1.0
+        )
         act_bytes = max(2.0, _DTYPE_BYTES[self.dtype.lower()])
         bytes_per_element = (
             (10.0 * hidden + 2.0 * mlp) * layers
@@ -840,7 +874,9 @@ class BatchSizeEstimator:
     ) -> BatchSizeEstimate:
         """Compute memory breakdown and optimal train/valid/eval batch sizes."""
         total_vram = self._resolve_vram(vram_gb)
-        budget_gb = max(0.5, total_vram * self.safety_utilization - self.reserved_overhead_gb)
+        budget_gb = max(
+            0.5, total_vram * self.safety_utilization - self.reserved_overhead_gb
+        )
         params_b, layers, hidden, mlp, detected_ratio = _extract_architecture_dims(
             model_or_config,
             num_params_b=num_params_b,
@@ -852,7 +888,11 @@ class BatchSizeEstimator:
         ratio = (
             1.0
             if self.finetune.lower() == "full"
-            else float(detected_ratio if detected_ratio is not None else self.lora_trainable_fraction)
+            else float(
+                detected_ratio
+                if detected_ratio is not None
+                else self.lora_trainable_fraction
+            )
         )
         weights_gb, opt_grad_gb = self._static_memory_gb(params_b, ratio)
         remaining_gb = budget_gb - weights_gb - opt_grad_gb
@@ -871,7 +911,9 @@ class BatchSizeEstimator:
         raw_no_ckpt = int(remaining_gb // max(1e-6, act_no_ckpt))
 
         if self.gradient_checkpointing == "auto":
-            use_ckpt = raw_no_ckpt < min(self.min_batch_without_ckpt, self.target_effective_batch_size)
+            use_ckpt = raw_no_ckpt < min(
+                self.min_batch_without_ckpt, self.target_effective_batch_size
+            )
         else:
             use_ckpt = bool(self.gradient_checkpointing)
 
@@ -888,11 +930,18 @@ class BatchSizeEstimator:
 
         # Inference / validation stores weights + single-layer transient workspace only.
         eval_act_per_sample = (
-            float(self.max_length) * (8.0 * hidden + mlp) * max(2.0, _DTYPE_BYTES[self.dtype.lower()])
+            float(self.max_length)
+            * (8.0 * hidden + mlp)
+            * max(2.0, _DTYPE_BYTES[self.dtype.lower()])
         ) / float(1024**3)
-        raw_eval = max(train_bs, int(max(0.25, budget_gb - weights_gb) // max(1e-6, eval_act_per_sample)))
+        raw_eval = max(
+            train_bs,
+            int(max(0.25, budget_gb - weights_gb) // max(1e-6, eval_act_per_sample)),
+        )
         eval_bs = _align_physical_batch(raw_eval, self.align_to, 256)
-        valid_bs = _align_physical_batch(max(train_bs, eval_bs // 2), self.align_to, 128)
+        valid_bs = _align_physical_batch(
+            max(train_bs, eval_bs // 2), self.align_to, 128
+        )
         peak_gb = weights_gb + opt_grad_gb + train_bs * act_per_sample
 
         note_parts: list[str] = []
@@ -956,7 +1005,9 @@ class BatchSizeEstimator:
 
         seq = int(seq_len or self.max_length)
         cap = int(max_batch_size or self.max_physical_batch_size)
-        vocab = int(getattr(getattr(model, "config", None), "vocab_size", 32000) or 32000)
+        vocab = int(
+            getattr(getattr(model, "config", None), "vocab_size", 32000) or 32000
+        )
         device = next(model.parameters()).device
         was_training = model.training
         model.train()
@@ -970,7 +1021,9 @@ class BatchSizeEstimator:
                 torch.cuda.empty_cache()
                 torch.cuda.reset_peak_memory_stats(device)
                 try:
-                    input_ids = torch.randint(0, min(vocab, 30000), (bs, seq), device=device)
+                    input_ids = torch.randint(
+                        0, min(vocab, 30000), (bs, seq), device=device
+                    )
                     mask = torch.ones((bs, seq), dtype=torch.long, device=device)
                     # Warmup + timed steps
                     for step_idx in range(steps + 1):
@@ -992,7 +1045,10 @@ class BatchSizeEstimator:
                         "peak_vram_gb": round(peak_gb, 3),
                     }
                     results.append(entry)
-                    if best is None or entry["samples_per_sec"] > best["samples_per_sec"]:
+                    if (
+                        best is None
+                        or entry["samples_per_sec"] > best["samples_per_sec"]
+                    ):
                         best = entry
                     bs *= 2
                 except torch.cuda.OutOfMemoryError:

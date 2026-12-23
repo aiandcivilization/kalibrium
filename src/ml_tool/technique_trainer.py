@@ -72,7 +72,9 @@ class BatchScheduleConfig:
         cfg = dict(train_cfg or {})
         cfg_train = int(cfg.get("train_batch_size", 16))
         cfg_accum = int(cfg.get("gradient_accumulation_steps", 1))
-        resolved_train = int(train_batch_size if train_batch_size is not None else cfg_train)
+        resolved_train = int(
+            train_batch_size if train_batch_size is not None else cfg_train
+        )
         if resolved_train <= 0:
             raise ValueError(f"train_batch_size must be positive, got {resolved_train}")
 
@@ -105,7 +107,9 @@ class BatchScheduleConfig:
             )
 
         cfg_sort = cfg.get("sort_eval_by_length", True)
-        resolved_sort = bool(cfg_sort if sort_eval_by_length is None else sort_eval_by_length)
+        resolved_sort = bool(
+            cfg_sort if sort_eval_by_length is None else sort_eval_by_length
+        )
         return cls(
             train_batch_size=resolved_train,
             gradient_accumulation_steps=resolved_accum,
@@ -131,7 +135,9 @@ def scale_adam_beta2_for_batch_size(
         raise ValueError(f"base_beta2 must lie in (0, 1), got {base_beta2}")
     if base_batch_size <= 0 or target_batch_size <= 0:
         raise ValueError("base_batch_size and target_batch_size must be positive")
-    scaled = math.pow(float(base_beta2), float(target_batch_size) / float(base_batch_size))
+    scaled = math.pow(
+        float(base_beta2), float(target_batch_size) / float(base_batch_size)
+    )
     return min(0.999999, max(1e-6, scaled))
 
 
@@ -389,8 +395,7 @@ class EvaluationBatchMixin:
 
     Combine with Hugging Face ``Trainer`` (or custom subclasses) via inheritance::
 
-        class MyTrainer(EvaluationBatchMixin, TechniqueLossMixin, Trainer):
-            ...
+        class MyTrainer(EvaluationBatchMixin, TechniqueLossMixin, Trainer): ...
 
     Separates mid-training validation batching (``valid_batch_size``) from
     standalone test/prediction batching (``eval_batch_size``) and supports
@@ -447,7 +452,11 @@ class EvaluationBatchMixin:
         metric_key_prefix: str = "eval",
     ) -> dict[str, float]:
         """Run validation explicitly with ``valid_batch_size`` or an override."""
-        target = batch_size if batch_size is not None else getattr(self, "_ml_valid_batch_size", None)
+        target = (
+            batch_size
+            if batch_size is not None
+            else getattr(self, "_ml_valid_batch_size", None)
+        )
         base = cast("Any", super())
         with self._temporary_eval_batch_size(target):
             return base.evaluate(
@@ -471,7 +480,11 @@ class EvaluationBatchMixin:
         """
         from transformers.trainer_utils import PredictionOutput
 
-        target = batch_size if batch_size is not None else getattr(self, "_ml_eval_batch_size", None)
+        target = (
+            batch_size
+            if batch_size is not None
+            else getattr(self, "_ml_eval_batch_size", None)
+        )
         use_sort = (
             getattr(self, "_ml_sort_eval_by_length", True)
             if sort_by_length is None
@@ -518,7 +531,9 @@ class TechniqueLossMixin:
         **kwargs: Any,
     ) -> None:
         self._ml_criterion = criterion if criterion is not None else self.criterion
-        self._ml_regularizer = regularizer if regularizer is not None else self.regularizer
+        self._ml_regularizer = (
+            regularizer if regularizer is not None else self.regularizer
+        )
         self._ml_use_hybrid_msc = (
             bool(use_hybrid_msc)
             if use_hybrid_msc is not None
@@ -635,9 +650,13 @@ def build_technique_trainer(
         if padding_free is not None
         else None
     )
-    active_model = apply_training_kernels(model, accel_cfg) if accel_cfg is not None else model
+    active_model = (
+        apply_training_kernels(model, accel_cfg) if accel_cfg is not None else model
+    )
     use_padding_free = bool(
-        padding_free if padding_free is not None else (accel_cfg.padding_free if accel_cfg else False)
+        padding_free
+        if padding_free is not None
+        else (accel_cfg.padding_free if accel_cfg else False)
     )
     resolved_collator = data_collator
     if resolved_collator is None and (tokenizer is not None or use_padding_free):

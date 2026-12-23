@@ -24,7 +24,12 @@ from enum import StrEnum
 from typing import Any
 
 MODES = ("min", "max")
-_PATIENCE_KEYS = ("patience", "patience_epochs", "early_stopping_rounds", "n_iter_no_change")
+_PATIENCE_KEYS = (
+    "patience",
+    "patience_epochs",
+    "early_stopping_rounds",
+    "n_iter_no_change",
+)
 _MONITOR_KEYS = ("monitor", "metric", "eval_metric")
 _MIN_DELTA_KEYS = ("min_delta", "min_delta_ratio")
 
@@ -191,7 +196,9 @@ class EarlyStopping:
             divergence_threshold=_optional_float(state.get("divergence_threshold")),
         )
         self.best_score = _optional_float(state.get("best_score"))
-        self.best_step = None if state.get("best_step") is None else int(state["best_step"])
+        self.best_step = (
+            None if state.get("best_step") is None else int(state["best_step"])
+        )
         self.wait_count = int(state.get("wait_count", 0))
         self.stopped = bool(state.get("stopped", False))
         reason = state.get("stop_reason")
@@ -211,7 +218,9 @@ def early_stopping_from_config(cfg: Mapping[str, Any]) -> EarlyStopping:
         min_delta=_float_setting(block, _MIN_DELTA_KEYS, 0.0),
         check_finite=bool(_setting(block, ("check_finite",)) is not False),
         stopping_threshold=_optional_float(_setting(block, ("stopping_threshold",))),
-        divergence_threshold=_optional_float(_setting(block, ("divergence_threshold",))),
+        divergence_threshold=_optional_float(
+            _setting(block, ("divergence_threshold",))
+        ),
     )
 
 
@@ -224,7 +233,9 @@ def catboost_early_stopping_params(cfg: Mapping[str, Any]) -> dict[str, Any]:
     """
     block = _early_stopping_block(cfg)
     params: dict[str, Any] = {
-        "od_type": "IncToDec" if _setting(block, ("divergence_threshold",)) is not None else "Iter",
+        "od_type": "IncToDec"
+        if _setting(block, ("divergence_threshold",)) is not None
+        else "Iter",
         "od_wait": _int_setting(block, _PATIENCE_KEYS, 10),
         "use_best_model": True,
     }
@@ -253,7 +264,9 @@ def xgboost_early_stopping_params(cfg: Mapping[str, Any]) -> dict[str, Any]:
     XGBoost has no ``min_delta``: a configured margin is silently dropped.
     """
     block = _early_stopping_block(cfg)
-    params: dict[str, Any] = {"early_stopping_rounds": _int_setting(block, _PATIENCE_KEYS, 10)}
+    params: dict[str, Any] = {
+        "early_stopping_rounds": _int_setting(block, _PATIENCE_KEYS, 10)
+    }
     monitor = _setting(block, _MONITOR_KEYS)
     if monitor is not None:
         params["eval_metric"] = str(monitor)
@@ -288,7 +301,9 @@ def _int_setting(block: Mapping[str, Any], keys: tuple[str, ...], default: int) 
     return patience
 
 
-def _float_setting(block: Mapping[str, Any], keys: tuple[str, ...], default: float) -> float:
+def _float_setting(
+    block: Mapping[str, Any], keys: tuple[str, ...], default: float
+) -> float:
     """Float setting with alias lookup."""
     value = _setting(block, keys)
     return default if value is None else float(value)

@@ -80,7 +80,7 @@ def _next_for(exc: BaseException) -> str:
 
 
 def _clean(value: Any) -> Any:
-    """Convert numpy/pandas scalars to TOON-friendly Python values."""
+    """Convert numpy/polars scalars to TOON-friendly Python values."""
     if isinstance(value, dict):
         return {str(key): _clean(item) for key, item in value.items()}
     if isinstance(value, (list, tuple, set)):
@@ -246,7 +246,7 @@ def _matrix(
 
     _require_columns(frame, columns, command)
     try:
-        matrix = frame[list(columns)].to_numpy(dtype=float)
+        matrix = frame.select(list(columns)).to_numpy().astype(float)
     except (TypeError, ValueError) as exc:
         _fail(
             f"probability columns must be numeric: {exc}",

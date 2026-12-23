@@ -28,13 +28,12 @@ normalised entropy is below 0.6 the label distribution is also concentrated, so
 the ratio-based band is escalated by one level (never beyond ``extreme``).
 """
 
-# ruff: noqa: N803
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
-import pandas as pd
+import polars as pl
 from pydantic import BaseModel, ConfigDict, Field
 
 if TYPE_CHECKING:
@@ -113,7 +112,9 @@ class Recommendation(BaseModel):
 # ---------------------------------------------------------------------------
 # diagnosis
 # ---------------------------------------------------------------------------
-def diagnose_imbalance(y: Sequence[Any] | np.ndarray, task: Task = "multiclass") -> ImbalanceReport:
+def diagnose_imbalance(
+    y: Sequence[Any] | np.ndarray, task: Task = "multiclass"
+) -> ImbalanceReport:
     """Profile the class distribution of ``y``.
 
     Args:
@@ -198,7 +199,9 @@ def diagnose_imbalance(y: Sequence[Any] | np.ndarray, task: Task = "multiclass")
     )
 
 
-def severity_from_ratio(imbalance_ratio: float, normalized_entropy: float | None = None) -> Severity:
+def severity_from_ratio(
+    imbalance_ratio: float, normalized_entropy: float | None = None
+) -> Severity:
     """Map an imbalance ratio to a severity band, optionally escalating on entropy."""
     names = [band[0] for band in SEVERITY_BANDS]
     index = 0
@@ -282,7 +285,11 @@ def recommend_strategy(
     ]
     if not moderate:
         # Mild imbalance: resampling and ensembles cost more than they return.
-        recs = [rec for rec in recs if rec.name not in (_NAMES["resample"], _NAMES["ensemble"])]
+        recs = [
+            rec
+            for rec in recs
+            if rec.name not in (_NAMES["resample"], _NAMES["ensemble"])
+        ]
     for priority, rec in enumerate(recs, start=1):
         rec.priority = priority
     return recs
@@ -310,14 +317,21 @@ def _split_recommendation(report: ImbalanceReport) -> Recommendation:
 
 def _metrics_recommendation(report: ImbalanceReport) -> Recommendation:
     primary = "pr_auc" if report.task == "binary" else "f1_macro"
-    report_metrics = ["balanced_accuracy", "f1_macro", "precision_macro", "recall_macro"]
+    report_metrics = [
+        "balanced_accuracy",
+        "f1_macro",
+        "precision_macro",
+        "recall_macro",
+    ]
     if report.task == "binary":
         report_metrics.append("average_precision")
     else:
         report_metrics.append("roc_auc_ovr")
     ordinal_hint = ""
     if report.n_classes >= 3 and all(_looks_numeric(key) for key in report.counts):
-        ordinal_hint = " Labels are numeric and ordered: also report QWK and MAE-ordinal."
+        ordinal_hint = (
+            " Labels are numeric and ordered: also report QWK and MAE-ordinal."
+        )
     return Recommendation(
         name=_NAMES["metrics"],
         rationale=(
@@ -337,7 +351,11 @@ def _metrics_recommendation(report: ImbalanceReport) -> Recommendation:
 
 def _reweight_recommendation(report: ImbalanceReport, model: str) -> Recommendation:
     if model == "catboost":
-        scheme = "Balanced" if report.severity in ("moderate", "severe", "extreme") else "SqrtBalanced"
+        scheme = (
+            "Balanced"
+            if report.severity in ("moderate", "severe", "extreme")
+            else "SqrtBalanced"
+        )
         params: dict[str, Any] = {"auto_class_weights": scheme}
         fallback = {"class_weights": "explicit list in sorted label order"}
     elif model == "lightgbm":
@@ -346,7 +364,9 @@ def _reweight_recommendation(report: ImbalanceReport, model: str) -> Recommendat
     elif model == "xgboost":
         if report.task == "binary":
             positive = report.counts[report.minority_class]
-            params = {"scale_pos_weight": float((report.n_samples - positive) / positive)}
+            params = {
+                "scale_pos_weight": float((report.n_samples - positive) / positive)
+            }
         else:
             params = {"sample_weight": "per-row weights from compute_class_weights"}
         fallback = {"sample_weight": "per-row weights"}
@@ -423,7 +443,8 @@ def _resample_recommendation(
     params["severity"] = report.severity
     return Recommendation(
         name=_NAMES["resample"],
-        rationale=rationale + " Resample inside each CV fold only, never before splitting.",
+        rationale=rationale
+        + " Resample inside each CV fold only, never before splitting.",
         params=params,
         priority=5,
     )
@@ -514,8 +535,10 @@ def compute_class_weights(
         weights = 1.0 / counts
         weights = _rescale_to_mean_one(weights, counts)
 
-    return {_python_scalar(label): float(weight)
-            for label, weight in zip(labels, weights, strict=False)}
+    return {
+        _python_scalar(label): float(weight)
+        for label, weight in zip(labels, weights, strict=False)
+    }
 
 
 def sample_weights(
@@ -528,7 +551,10 @@ def sample_weights(
     """
     values = np.asarray(y).ravel()
     try:
-        mapping = {_python_scalar(label): float(weight) for label, weight in class_weights.items()}
+        mapping = {
+            _python_scalar(label): float(weight)
+            for label, weight in class_weights.items()
+        }
     except (TypeError, ValueError) as exc:
         raise ValueError(f"invalid class_weights: {exc}") from exc
     missing = {_python_scalar(label) for label in np.unique(values)} - set(mapping)
@@ -549,12 +575,12 @@ def _rescale_to_mean_one(weights: np.ndarray, counts: np.ndarray) -> np.ndarray:
 # resampling
 # ---------------------------------------------------------------------------
 def random_oversample(
-    X: pd.DataFrame | np.ndarray,
+    X: pl.DataFrame | np.ndarray,
     y: Sequence[Any] | np.ndarray,
     seed: int = 42,
-) -> tuple[pd.DataFrame | np.ndarray, np.ndarray]:
+) -> tuple[pl.DataFrame | np.ndarray, np.ndarray]:
     """Duplicate random minority rows up to the majority count."""
-    return_as_frame = isinstance(X, pd.DataFrame)
+    return_as_frame = isinstance(X, pl.DataFrame)
     frame = _as_frame(X)
     labels = np.asarray(y).ravel()
     _check_lengths(frame, labels)
@@ -565,7 +591,9 @@ def random_oversample(
     for label, count in zip(labels_unique, counts, strict=False):
         if count >= target:
             continue
-        extra = rng.choice(np.where(labels == label)[0], size=target - count, replace=True)
+        extra = rng.choice(
+            np.where(labels == label)[0], size=target - count, replace=True
+        )
         picks.append(extra)
     index = np.concatenate(picks)
     rng.shuffle(index)
@@ -573,12 +601,12 @@ def random_oversample(
 
 
 def random_undersample(
-    X: pd.DataFrame | np.ndarray,
+    X: pl.DataFrame | np.ndarray,
     y: Sequence[Any] | np.ndarray,
     seed: int = 42,
-) -> tuple[pd.DataFrame | np.ndarray, np.ndarray]:
+) -> tuple[pl.DataFrame | np.ndarray, np.ndarray]:
     """Drop random majority rows down to the minority count."""
-    return_as_frame = isinstance(X, pd.DataFrame)
+    return_as_frame = isinstance(X, pl.DataFrame)
     frame = _as_frame(X)
     labels = np.asarray(y).ravel()
     _check_lengths(frame, labels)
@@ -595,11 +623,11 @@ def random_undersample(
 
 
 def smote(
-    X: pd.DataFrame | np.ndarray,
+    X: pl.DataFrame | np.ndarray,
     y: Sequence[Any] | np.ndarray,
     k: int = 5,
     seed: int = 42,
-) -> tuple[pd.DataFrame | np.ndarray, np.ndarray]:
+) -> tuple[pl.DataFrame | np.ndarray, np.ndarray]:
     """Synthetic Minority Over-sampling Technique, numpy implementation.
 
     For each minority row the algorithm picks one of its ``k`` nearest
@@ -620,7 +648,7 @@ def smote(
     from sklearn.neighbors import NearestNeighbors
     from sklearn.preprocessing import StandardScaler
 
-    return_as_frame = isinstance(X, pd.DataFrame)
+    return_as_frame = isinstance(X, pl.DataFrame)
     frame = _as_frame(X)
     labels = np.asarray(y).ravel()
     _check_lengths(frame, labels)
@@ -641,15 +669,22 @@ def smote(
         if count >= target:
             continue
         if count < 2:
-            raise ValueError(f"class {label!r} has a single row; SMOTE cannot interpolate")
+            raise ValueError(
+                f"class {label!r} has a single row; SMOTE cannot interpolate"
+            )
         members = np.where(labels == label)[0]
-        neighbours = NearestNeighbors(n_neighbors=min(k + 1, count)).fit(scaled[members])
+        neighbours = NearestNeighbors(n_neighbors=min(k + 1, count)).fit(
+            scaled[members]
+        )
         _, indices = neighbours.kneighbors(scaled[members])
         needed = target - count
         base = rng.integers(0, count, size=needed)
         choices = indices[base, rng.integers(1, indices.shape[1], size=needed)]
         gap = rng.random((needed, 1))
-        synthetic.append(values[members[base]] + gap * (values[members[choices]] - values[members[base]]))
+        synthetic.append(
+            values[members[base]]
+            + gap * (values[members[choices]] - values[members[base]])
+        )
         synthetic_labels.extend([label] * needed)
 
     if not synthetic:
@@ -659,15 +694,17 @@ def smote(
     extra = np.vstack(synthetic)
     extra_labels = np.asarray(synthetic_labels)
     if return_as_frame:
-        extra_frame = pd.DataFrame(extra, columns=frame.columns)
-        combined: pd.DataFrame | np.ndarray = pd.concat([frame, extra_frame], ignore_index=True)
+        extra_frame = pl.DataFrame(extra, schema=frame.columns)
+        combined: pl.DataFrame | np.ndarray = pl.concat(
+            [frame, extra_frame], how="vertical_relaxed"
+        )
     else:
         combined = np.vstack([values, extra])
     combined_labels = np.concatenate([labels, extra_labels])
     index = np.arange(combined_labels.size)
     rng.shuffle(index)
     if return_as_frame:
-        result = combined.iloc[index].reset_index(drop=True)
+        result = combined[index]
     else:
         result = np.asarray(combined)[index]
     return result, combined_labels[index]
@@ -676,7 +713,9 @@ def smote(
 # ---------------------------------------------------------------------------
 # model parameters and prior shift
 # ---------------------------------------------------------------------------
-def model_imbalance_params(strategy: str, model: str, y: Sequence[Any] | np.ndarray) -> dict[str, Any]:
+def model_imbalance_params(
+    strategy: str, model: str, y: Sequence[Any] | np.ndarray
+) -> dict[str, Any]:
     """Translate a strategy name into model-family parameters.
 
     Strategies:
@@ -715,7 +754,9 @@ def model_imbalance_params(strategy: str, model: str, y: Sequence[Any] | np.ndar
         return {}
 
     if name == "sample_weight":
-        return {"sample_weight": sample_weights(y, compute_class_weights(y, "balanced"))}
+        return {
+            "sample_weight": sample_weights(y, compute_class_weights(y, "balanced"))
+        }
 
     if name == "auto_balanced":
         if family == "catboost":
@@ -726,10 +767,14 @@ def model_imbalance_params(strategy: str, model: str, y: Sequence[Any] | np.ndar
             if binary:
                 negative, positive = sorted(counts.values())
                 return {"scale_pos_weight": float(negative / positive)}
-            return {"sample_weight": sample_weights(y, compute_class_weights(y, "balanced"))}
+            return {
+                "sample_weight": sample_weights(y, compute_class_weights(y, "balanced"))
+            }
         return {
             "loss": "cross_entropy",
-            "class_weights": [compute_class_weights(y, "balanced")[label] for label in ordered],
+            "class_weights": [
+                compute_class_weights(y, "balanced")[label] for label in ordered
+            ],
         }
 
     if name in ("sqrt_balanced", "auto_sqrt_balanced"):
@@ -759,9 +804,15 @@ def model_imbalance_params(strategy: str, model: str, y: Sequence[Any] | np.ndar
                 "alpha": "class weights tensor",
             }
         if family == "lightgbm":
-            return {"objective": "binary" if binary else "multiclass", "focal_gamma": 2.0}
+            return {
+                "objective": "binary" if binary else "multiclass",
+                "focal_gamma": 2.0,
+            }
         if family == "xgboost":
-            return {"objective": "binary:logistic" if binary else "multi:softprob", "focal_gamma": 2.0}
+            return {
+                "objective": "binary:logistic" if binary else "multi:softprob",
+                "focal_gamma": 2.0,
+            }
         raise ValueError(f"focal_loss is not wired for {family}")
 
     method = "balanced" if name in ("class_weights", "auto_class_weights") else name
@@ -771,7 +822,10 @@ def model_imbalance_params(strategy: str, model: str, y: Sequence[Any] | np.ndar
 
 
 def _explicit_params(
-    family: str, y: Sequence[Any] | np.ndarray, weights: Mapping[Any, float], ordered: list[Any]
+    family: str,
+    y: Sequence[Any] | np.ndarray,
+    weights: Mapping[Any, float],
+    ordered: list[Any],
 ) -> dict[str, Any]:
     """Shape explicit per-class weights for one model family."""
     if family == "catboost":
@@ -817,10 +871,17 @@ def prior_shift_correction(
 
     if p.ndim == 2:
         if p.shape[1] != train.size:
-            raise ValueError(f"proba has {p.shape[1]} columns, priors have {train.size}")
+            raise ValueError(
+                f"proba has {p.shape[1]} columns, priors have {train.size}"
+            )
         adjusted = p * ratio
         total = adjusted.sum(axis=1, keepdims=True)
-        return np.divide(adjusted, total, out=np.full_like(adjusted, 1.0 / train.size), where=total > 0)
+        return np.divide(
+            adjusted,
+            total,
+            out=np.full_like(adjusted, 1.0 / train.size),
+            where=total > 0,
+        )
 
     if p.ndim == 1:
         if train.size != 2:
@@ -847,26 +908,26 @@ def _normalise_priors(priors: Sequence[float]) -> np.ndarray:
     return values / total
 
 
-def _as_frame(X: pd.DataFrame | np.ndarray) -> pd.DataFrame:
-    if isinstance(X, pd.DataFrame):
-        return X.reset_index(drop=True)
+def _as_frame(X: pl.DataFrame | np.ndarray) -> pl.DataFrame:
+    if isinstance(X, pl.DataFrame):
+        return X
     values = np.asarray(X)
     if values.ndim != 2:
         raise ValueError("X must be a 2-D array or DataFrame")
-    return pd.DataFrame(values)
+    return pl.DataFrame(values)
 
 
 def _take(
-    frame: pd.DataFrame, index: np.ndarray, return_as_frame: bool
-) -> pd.DataFrame | np.ndarray:
+    frame: pl.DataFrame, index: np.ndarray, return_as_frame: bool
+) -> pl.DataFrame | np.ndarray:
     if return_as_frame:
-        return frame.iloc[index].reset_index(drop=True)
+        return frame[index]
     return frame.to_numpy()[index]
 
 
-def _check_lengths(frame: pd.DataFrame, labels: np.ndarray) -> None:
-    if len(frame) != labels.size:
-        raise ValueError(f"X has {len(frame)} rows but y has {labels.size}")
+def _check_lengths(frame: pl.DataFrame, labels: np.ndarray) -> None:
+    if frame.height != labels.size:
+        raise ValueError(f"X has {frame.height} rows but y has {labels.size}")
 
 
 def _label_key(label: Any) -> str:

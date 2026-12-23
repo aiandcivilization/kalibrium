@@ -4,13 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ml-tool"
-version = "0.3.1"
-description = "Scikit-learn style ML library and study CLI: splits, dataset/config versioning, tracking, metrics, calibration, thresholding, conformal prediction, training techniques and charts"
+version = "0.4.0"
+description = "Scikit-learn style ML library and study CLI: splits, dataset/config versioning, tracking, metrics, calibration, thresholding, conformal prediction, time-series features, training techniques and charts"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=1.26",
-    "pandas>=2.1",
+    "polars[pyarrow]>=2.1.0",
     "pyarrow>=15.0",
     "pydantic>=2.7",
     "pyyaml>=6.0",
@@ -58,6 +58,7 @@ ml-cli = "ml_tool.cli:main"
 
 [dependency-groups]
 dev = [
+    "pytest>=9.2.0",
     "ruff>=0.9",
 ]
 
@@ -68,5 +69,6 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-# Built wheels must ship schema SQL, project templates (including .gitignore), Inter fonts and vendor licences.
+# Built wheels must ship schema SQL, project templates (including .gitignore),
+# Inter fonts, vendor licences and the bundled store schema.
 ml_tool = ["sql/*.sql", "templates/**/*", "templates/.gitignore", "fonts/*.ttf", "fonts/OFL.txt", "vendor/**/LICENSE"]

@@ -1,6 +1,6 @@
 """Text and multi-label primitives shared by NLP studies.
 
-The module is deliberately free of model runtimes: it imports pandas, numpy and
+The module is deliberately free of model runtimes: it imports polars, numpy and
 scikit-learn only. Tokenizers, torch and SentenceTransformers stay in the
 project's training script, so an NLP study can reuse the same label contract,
 text cleaning rules and metrics as any other study.
@@ -30,7 +30,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 import numpy as np
-import pandas as pd
+import polars as pl
+from ml_tool.datasets import read_table
 from sklearn.metrics import (
     accuracy_score,
     f1_score,
@@ -38,8 +39,6 @@ from sklearn.metrics import (
     precision_recall_fscore_support,
 )
 from sklearn.model_selection import train_test_split
-
-from ml_tool.datasets import read_table
 
 UNKNOWN_POLICIES = ("drop", "keep", "error")
 STRATIFY_MODES = ("primary", "combo", "none")
@@ -52,6 +51,15 @@ _DEFAULT_REPLACEMENTS: tuple[tuple[str, str], ...] = (
 )
 
 _WHITESPACE = re.compile(r"\s+")
+
+
+def _is_missing_scalar(value: Any) -> bool:
+    """Return True for None or a NaN scalar."""
+    if value is None:
+        return True
+    if isinstance(value, (float, np.floating)):
+        return bool(np.isnan(value))
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -259,11 +267,8 @@ def _as_label_sequence(value: Any) -> list[Any]:
         return value.split(",")
     if isinstance(value, (list, tuple, set, np.ndarray)):
         return list(value)
-    try:
-        if pd.isna(value):
-            return []
-    except (TypeError, ValueError):
-        pass
+    if _is_missing_scalar(value):
+        return []
     return [value]
 
 
@@ -299,13 +304,8 @@ class TextCleaner:
 
     def clean(self, text: Any) -> str:
         """Return the normalized text of one row (empty string for nulls)."""
-        if text is None:
+        if _is_missing_scalar(text):
             return ""
-        try:
-            if pd.isna(text):
-                return ""
-        except (TypeError, ValueError):
-            pass
         cleaned = str(text)
         for old, new in self.replacements:
             cleaned = cleaned.replace(old, new)
@@ -317,19 +317,19 @@ class TextCleaner:
         cleaned = self.clean(text)
         return self.min_length <= len(cleaned) <= self.max_length
 
-    def transform(self, series: pd.Series) -> pd.Series:
-        """Apply :meth:`clean` to a Series, preserving its index."""
-        return series.map(self.clean)
+    def transform(self, series: pl.Series) -> pl.Series:
+        """Apply :meth:`clean` to a Series, preserving its name and length."""
+        return series.map_elements(self.clean, return_dtype=pl.String, skip_nulls=False)
 
     def clean_frame(
         self,
-        frame: pd.DataFrame,
+        frame: pl.DataFrame,
         text_column: str = "text",
         label_column: str | None = "label",
         schema: LabelSchema | None = None,
         drop_duplicates: bool = True,
         unknown: Literal["drop", "keep", "error"] = "drop",
-    ) -> pd.DataFrame:
+    ) -> pl.DataFrame:
         """Clean a text frame, filter by length and optionally deduplicate.
 
         Args:
@@ -351,24 +351,36 @@ class TextCleaner:
         if label_column is not None and label_column not in frame.columns:
             raise KeyError(f"label column {label_column!r} is absent")
 
-        cleaned = frame.copy()
-        cleaned[text_column] = self.transform(cleaned[text_column])
-        cleaned = cleaned[
-            cleaned[text_column].map(
-                lambda text: self.min_length <= len(text) <= self.max_length
-            )
-        ]
+        cleaned = frame.clone()
+        cleaned = cleaned.with_columns(
+            self.transform(cleaned[text_column]).alias(text_column)
+        )
+        cleaned = cleaned.filter(
+            pl.col(text_column)
+            .str.len_chars()
+            .is_between(self.min_length, self.max_length)
+        )
         if label_column is not None:
-            cleaned = cleaned.dropna(subset=[label_column])
+            present = pl.col(label_column).is_not_null()
+            if cleaned.schema[label_column].is_float():
+                present = present & ~pl.col(label_column).is_nan()
+            cleaned = cleaned.filter(present)
         if schema is not None and label_column is not None:
-            cleaned["__encoded__"] = [
+            encoded = [
                 schema.encode(value, unknown=unknown).tolist()
-                for value in cleaned[label_column]
+                for value in cleaned[label_column].to_list()
             ]
+            encoded_series = (
+                pl.Series("__encoded__", encoded)
+                if encoded
+                else pl.Series("__encoded__", [], dtype=pl.List(pl.Int64))
+            )
+            cleaned = cleaned.with_columns(encoded_series)
         if drop_duplicates:
-            repeated = cleaned[text_column].str.lower().duplicated(keep="first")
-            cleaned = cleaned.loc[~repeated]
-        return cleaned.reset_index(drop=True)
+            cleaned = cleaned.filter(
+                pl.col(text_column).str.to_lowercase().is_first_distinct()
+            )
+        return cleaned
 
 
 # ---------------------------------------------------------------------------
@@ -385,7 +397,7 @@ class TextDataset:
         label_column: Name of the label column (comma-separated multi-label).
     """
 
-    frame: pd.DataFrame
+    frame: pl.DataFrame
     schema: LabelSchema
     text_column: str = "text"
     label_column: str = "label"
@@ -399,7 +411,7 @@ class TextDataset:
     @classmethod
     def from_frame(
         cls,
-        frame: pd.DataFrame,
+        frame: pl.DataFrame,
         schema: LabelSchema,
         text_column: str = "text",
         label_column: str = "label",
@@ -447,30 +459,33 @@ class TextDataset:
     @property
     def texts(self) -> list[str]:
         """Texts as a Python list, ready for a tokenizer or encoder."""
-        return self.frame[self.text_column].astype(str).tolist()
+        return self.frame[self.text_column].cast(pl.String).to_list()
 
     @property
     def labels(self) -> list[tuple[str, ...]]:
         """Parsed label tuples, one per row."""
-        return [self.schema.parse(value) for value in self.frame[self.label_column]]
+        return [
+            self.schema.parse(value)
+            for value in self.frame[self.label_column].to_list()
+        ]
 
     @property
     def matrix(self) -> np.ndarray:
         """``(n, size)`` multi-hot int8 matrix in schema order."""
-        return self.schema.encode_many(self.frame[self.label_column])
+        return self.schema.encode_many(self.frame[self.label_column].to_list())
 
     @property
     def size(self) -> int:
         """Number of rows."""
-        return len(self.frame)
+        return self.frame.height
 
     def summary(self) -> dict[str, Any]:
         """Profile the dataset: rows, texts, label validation and duplicates."""
-        profile = self.schema.validate(self.frame[self.label_column])
+        profile = self.schema.validate(self.frame[self.label_column].to_list())
         profile["n_rows"] = self.size
         profile["n_labels"] = self.schema.size
         profile["n_duplicate_texts"] = int(
-            self.frame[self.text_column].str.lower().duplicated().sum()
+            (~self.frame[self.text_column].str.to_lowercase().is_first_distinct()).sum()
         )
         return profile
 
@@ -504,36 +519,39 @@ class TextDataset:
         labels = frame[self.label_column]
         combo_counts = _combo_counts(labels, self.schema)
         if stratify == "none":
-            keys = None
+            keys: pl.Series | None = None
         else:
-            keys = pd.Series(
+            keys = pl.Series(
+                "keys",
                 [
                     _stratify_key(value, self.schema, combo_counts, min_combo_support)
                     if stratify == "combo"
                     else (_primary_label(value, self.schema) or "unknown")
-                    for value in labels
+                    for value in labels.to_list()
                 ],
-                index=frame.index,
             )
             keys = _fold_singletons(keys)
 
-        train_valid, test = train_test_split(
-            frame,
+        train_valid_index, test_index = train_test_split(
+            np.arange(frame.height),
             test_size=test_size,
             random_state=seed,
-            stratify=keys,
+            stratify=None if keys is None else keys.to_numpy(),
         )
+        train_valid = frame[train_valid_index]
+        test = frame[test_index]
         parts: dict[str, TextDataset] = {
             "train": self._replace_frame(train_valid),
             "test": self._replace_frame(test),
         }
         if valid_size > 0:
             ratio = valid_size / (1.0 - test_size)
-            keys_train_valid = (
-                None
-                if keys is None
-                else _fold_singletons(
-                    pd.Series(
+            if keys is None:
+                keys_train_valid: pl.Series | None = None
+            else:
+                keys_train_valid = _fold_singletons(
+                    pl.Series(
+                        "keys",
                         [
                             _stratify_key(
                                 value,
@@ -541,26 +559,28 @@ class TextDataset:
                                 combo_counts,
                                 min_combo_support,
                             )
-                            for value in train_valid[self.label_column]
+                            for value in train_valid[self.label_column].to_list()
                         ],
-                        index=train_valid.index,
                     )
                 )
-            )
-            train, valid = train_test_split(
-                train_valid,
+            train_index, valid_index = train_test_split(
+                np.arange(train_valid.height),
                 test_size=ratio,
                 random_state=seed,
-                stratify=keys_train_valid,
+                stratify=None
+                if keys_train_valid is None
+                else keys_train_valid.to_numpy(),
             )
+            train = train_valid[train_index]
+            valid = train_valid[valid_index]
             parts["train"] = self._replace_frame(train)
             parts["valid"] = self._replace_frame(valid)
         return parts
 
-    def _replace_frame(self, frame: pd.DataFrame) -> TextDataset:
+    def _replace_frame(self, frame: pl.DataFrame) -> TextDataset:
         """Return a sibling dataset around another frame, keeping the settings."""
         return TextDataset(
-            frame=frame.reset_index(drop=True),
+            frame=frame,
             schema=self.schema,
             text_column=self.text_column,
             label_column=self.label_column,
@@ -574,9 +594,11 @@ def _primary_label(value: Any, schema: LabelSchema) -> str | None:
     return parsed[0] if parsed else None
 
 
-def _combo_counts(labels: pd.Series, schema: LabelSchema) -> Counter[str]:
+def _combo_counts(labels: pl.Series, schema: LabelSchema) -> Counter[str]:
     """Count every full label combination once, for stratum support."""
-    return Counter(" + ".join(sorted(schema.parse(value))) for value in labels)
+    return Counter(
+        " + ".join(sorted(schema.parse(value))) for value in labels.to_list()
+    )
 
 
 def _stratify_key(
@@ -593,16 +615,20 @@ def _stratify_key(
     return f"primary: {parsed[0]}" if parsed else "unknown"
 
 
-def _fold_singletons(keys: pd.Series) -> pd.Series:
+def _fold_singletons(keys: pl.Series) -> pl.Series:
     """Fold every singleton stratum into the largest one, deterministically."""
-    folded = keys.copy()
+    folded = keys.clone()
     while True:
-        counts = Counter(folded)
+        counts = Counter(folded.to_list())
         singleton = {key for key, count in counts.items() if count < 2}
         if not singleton:
             return folded
         largest = counts.most_common(1)[0][0]
-        folded = folded.mask(folded.isin(singleton), largest)
+        folded = pl.Series(
+            "keys",
+            [largest if key in singleton else key for key in folded.to_list()],
+            dtype=pl.String,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -682,7 +708,7 @@ class MultiLabelReport:
     recall_micro: float
     subset_accuracy: float
     hamming_loss: float
-    per_class: pd.DataFrame
+    per_class: pl.DataFrame
 
     def to_dict(self) -> dict[str, float]:
         """Flatten the scalar scores into ``eval_*`` keys for a run log."""
@@ -756,7 +782,7 @@ def multilabel_metrics(
     micro_precision, micro_recall, micro_f1, _ = precision_recall_fscore_support(
         truth, pred, average="micro", zero_division=0
     )
-    per_class = pd.DataFrame(
+    per_class = pl.DataFrame(
         {
             "label": list(order),
             "precision": precision.astype(float),

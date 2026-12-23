@@ -79,11 +79,15 @@ def threshold_vector(
 ) -> np.ndarray:
     """Expand a threshold mapping or sequence to one positive float per class."""
     if isinstance(thresholds, Mapping):
-        vector = np.asarray([_lookup(thresholds, label) for label in classes], dtype=float)
+        vector = np.asarray(
+            [_lookup(thresholds, label) for label in classes], dtype=float
+        )
     else:
         vector = np.asarray(list(thresholds), dtype=float)
         if vector.shape != (len(classes),):
-            raise ValueError(f"expected {len(classes)} thresholds, got shape {vector.shape}")
+            raise ValueError(
+                f"expected {len(classes)} thresholds, got shape {vector.shape}"
+            )
     if not np.all(np.isfinite(vector)) or np.any(vector <= 0):
         raise ValueError("every threshold must be finite and > 0")
     return vector
@@ -131,20 +135,30 @@ def optimize_class_thresholds(
     probabilities = _as_probability_matrix(proba, len(class_list))
     truth = np.asarray(list(y_true), dtype=object)
     if truth.size != probabilities.shape[0]:
-        raise ValueError(f"{truth.size} labels for {probabilities.shape[0]} probability rows")
+        raise ValueError(
+            f"{truth.size} labels for {probabilities.shape[0]} probability rows"
+        )
 
     best = np.ones(len(class_list), dtype=float)
-    best_score = score_fn(truth, predict_with_thresholds(probabilities, class_list, best))
+    best_score = score_fn(
+        truth, predict_with_thresholds(probabilities, class_list, best)
+    )
     rng = np.random.default_rng(seed)
     log_bounds = (math.log(lower), math.log(upper))
     for _ in range(n_trials):
         candidate = np.exp(rng.uniform(log_bounds[0], log_bounds[1], len(class_list)))
-        candidate_score = score_fn(truth, predict_with_thresholds(probabilities, class_list, candidate))
+        candidate_score = score_fn(
+            truth, predict_with_thresholds(probabilities, class_list, candidate)
+        )
         if candidate_score > best_score:
             best, best_score = candidate, candidate_score
-    best, _ = _coordinate_refine(probabilities, class_list, truth, best, best_score, score_fn, lower, upper)
+    best, _ = _coordinate_refine(
+        probabilities, class_list, truth, best, best_score, score_fn, lower, upper
+    )
     normalised = best / float(np.exp(np.mean(np.log(best))))
-    return {label: float(value) for label, value in zip(class_list, normalised, strict=True)}
+    return {
+        label: float(value) for label, value in zip(class_list, normalised, strict=True)
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -168,7 +182,16 @@ def _coordinate_refine(
             improved = False
             for index in range(best.size):
                 candidate_value, candidate_score = _best_step(
-                    probabilities, classes, truth, best, best_score, score_fn, index, grid, lower, upper
+                    probabilities,
+                    classes,
+                    truth,
+                    best,
+                    best_score,
+                    score_fn,
+                    index,
+                    grid,
+                    lower,
+                    upper,
                 )
                 if candidate_score > best_score + 1e-12:
                     best[index] = candidate_value
@@ -200,7 +223,9 @@ def _best_step(
             continue
         candidate = current.copy()
         candidate[index] = candidate_value
-        candidate_score = score_fn(truth, predict_with_thresholds(probabilities, classes, candidate))
+        candidate_score = score_fn(
+            truth, predict_with_thresholds(probabilities, classes, candidate)
+        )
         if candidate_score > best_score + 1e-12:
             best_value, best_score = candidate_value, candidate_score
     return best_value, best_score
@@ -321,7 +346,9 @@ class ThresholdOptimizer:
         """Return threshold-rescaled scores before argmax."""
         if not self.fitted_ or self.classes_ is None or self.vector_ is None:
             raise RuntimeError("ThresholdOptimizer must be fitted first")
-        matrix = _as_probability_matrix(np.asarray(proba, dtype=float), len(self.classes_))
+        matrix = _as_probability_matrix(
+            np.asarray(proba, dtype=float), len(self.classes_)
+        )
         return matrix / self.vector_[None, :]
 
     def predict(self, proba: ArrayLike) -> np.ndarray:

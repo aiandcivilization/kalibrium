@@ -46,7 +46,11 @@ def find_root(start: Path | None = None) -> Path:
 
 
 def _load_schema_sql() -> str:
-    return resources.files("ml_tool").joinpath("sql/001_init.sql").read_text(encoding="utf-8")
+    return (
+        resources.files("ml_tool")
+        .joinpath("sql/001_init.sql")
+        .read_text(encoding="utf-8")
+    )
 
 
 class Store:
@@ -64,9 +68,13 @@ class Store:
         with store.connect() as con:
             con.executescript(_load_schema_sql())
             con.execute(
-                "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,)
+                "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)",
+                (SCHEMA_VERSION,),
             )
-            con.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('created_at', ?)", (now_iso(),))
+            con.execute(
+                "INSERT OR IGNORE INTO meta(key, value) VALUES ('created_at', ?)",
+                (now_iso(),),
+            )
         return store
 
     @classmethod
@@ -110,12 +118,21 @@ class Store:
         description: str | None = None,
     ) -> Dataset:
         with self.connect() as con:
-            row = con.execute("SELECT * FROM datasets WHERE name = ?", (name,)).fetchone()
+            row = con.execute(
+                "SELECT * FROM datasets WHERE name = ?", (name,)
+            ).fetchone()
             if row is None:
                 con.execute(
                     "INSERT INTO datasets(name, key_columns, target_column, date_column, description, created_at)"
                     " VALUES (?, ?, ?, ?, ?, ?)",
-                    (name, json.dumps(key_columns or []), target_column, date_column, description, now_iso()),
+                    (
+                        name,
+                        json.dumps(key_columns or []),
+                        target_column,
+                        date_column,
+                        description,
+                        now_iso(),
+                    ),
                 )
             else:
                 updates = {
@@ -126,13 +143,20 @@ class Store:
                 }
                 for column, value in updates.items():
                     if value is not None:
-                        con.execute(f"UPDATE datasets SET {column} = ? WHERE name = ?", (value, name))
-            row = con.execute("SELECT * FROM datasets WHERE name = ?", (name,)).fetchone()
+                        con.execute(
+                            f"UPDATE datasets SET {column} = ? WHERE name = ?",
+                            (value, name),
+                        )
+            row = con.execute(
+                "SELECT * FROM datasets WHERE name = ?", (name,)
+            ).fetchone()
         return self._dataset(row)
 
     def get_dataset(self, name: str) -> Dataset:
         with self.connect() as con:
-            row = con.execute("SELECT * FROM datasets WHERE name = ?", (name,)).fetchone()
+            row = con.execute(
+                "SELECT * FROM datasets WHERE name = ?", (name,)
+            ).fetchone()
         if row is None:
             raise KeyError(f"unknown dataset {name!r}; run `ml-cli data list`")
         return self._dataset(row)
@@ -159,7 +183,9 @@ class Store:
             version_id = cur.lastrowid
         return self.get_dataset_version_by_id(int(version_id))
 
-    def find_dataset_version_by_digest(self, dataset_id: int, digest: str) -> DatasetVersion | None:
+    def find_dataset_version_by_digest(
+        self, dataset_id: int, digest: str
+    ) -> DatasetVersion | None:
         with self.connect() as con:
             row = con.execute(
                 "SELECT v.*, d.name AS dataset_name FROM dataset_versions v JOIN datasets d ON d.id = v.dataset_id"
@@ -189,11 +215,17 @@ class Store:
                 " WHERE v.dataset_id = ?"
             )
             if selector in ("", "latest"):
-                row = con.execute(base + " ORDER BY v.version DESC LIMIT 1", (dataset.id,)).fetchone()
+                row = con.execute(
+                    base + " ORDER BY v.version DESC LIMIT 1", (dataset.id,)
+                ).fetchone()
             elif selector.lstrip("v").isdigit():
-                row = con.execute(base + " AND v.version = ?", (dataset.id, int(selector.lstrip("v")))).fetchone()
+                row = con.execute(
+                    base + " AND v.version = ?", (dataset.id, int(selector.lstrip("v")))
+                ).fetchone()
             else:
-                row = con.execute(base + " AND v.digest LIKE ?", (dataset.id, selector + "%")).fetchone()
+                row = con.execute(
+                    base + " AND v.digest LIKE ?", (dataset.id, selector + "%")
+                ).fetchone()
         if row is None:
             raise KeyError(f"no version {ref!r}; run `ml-cli data log {name}`")
         return self._dataset_version(row)
@@ -210,21 +242,31 @@ class Store:
 
     # -- configs ------------------------------------------------------------
     def insert_config(
-        self, name: str, sha256: str, yaml_text: str, source_path: str | None, message: str | None
+        self,
+        name: str,
+        sha256: str,
+        yaml_text: str,
+        source_path: str | None,
+        message: str | None,
     ) -> tuple[ConfigVersion, bool]:
         with self.connect() as con:
-            row = con.execute("SELECT * FROM configs WHERE name = ? AND sha256 = ?", (name, sha256)).fetchone()
+            row = con.execute(
+                "SELECT * FROM configs WHERE name = ? AND sha256 = ?", (name, sha256)
+            ).fetchone()
             if row is not None:
                 return self._config(row), False
             version = con.execute(
-                "SELECT COALESCE(MAX(version), 0) + 1 FROM configs WHERE name = ?", (name,)
+                "SELECT COALESCE(MAX(version), 0) + 1 FROM configs WHERE name = ?",
+                (name,),
             ).fetchone()[0]
             cur = con.execute(
                 "INSERT INTO configs(name, version, sha256, yaml, source_path, message, created_at)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (name, version, sha256, yaml_text, source_path, message, now_iso()),
             )
-            row = con.execute("SELECT * FROM configs WHERE id = ?", (cur.lastrowid,)).fetchone()
+            row = con.execute(
+                "SELECT * FROM configs WHERE id = ?", (cur.lastrowid,)
+            ).fetchone()
         return self._config(row), True
 
     def resolve_config_ref(self, ref: str) -> ConfigVersion:
@@ -232,15 +274,18 @@ class Store:
         with self.connect() as con:
             if selector in ("", "latest"):
                 row = con.execute(
-                    "SELECT * FROM configs WHERE name = ? ORDER BY version DESC LIMIT 1", (name,)
+                    "SELECT * FROM configs WHERE name = ? ORDER BY version DESC LIMIT 1",
+                    (name,),
                 ).fetchone()
             elif selector.lstrip("v").isdigit():
                 row = con.execute(
-                    "SELECT * FROM configs WHERE name = ? AND version = ?", (name, int(selector.lstrip("v")))
+                    "SELECT * FROM configs WHERE name = ? AND version = ?",
+                    (name, int(selector.lstrip("v"))),
                 ).fetchone()
             else:
                 row = con.execute(
-                    "SELECT * FROM configs WHERE name = ? AND sha256 LIKE ?", (name, selector + "%")
+                    "SELECT * FROM configs WHERE name = ? AND sha256 LIKE ?",
+                    (name, selector + "%"),
                 ).fetchone()
         if row is None:
             raise KeyError(f"no config {ref!r}; run `ml-cli config list`")
@@ -248,7 +293,9 @@ class Store:
 
     def get_config(self, config_id: int) -> ConfigVersion:
         with self.connect() as con:
-            row = con.execute("SELECT * FROM configs WHERE id = ?", (config_id,)).fetchone()
+            row = con.execute(
+                "SELECT * FROM configs WHERE id = ?", (config_id,)
+            ).fetchone()
         return self._config(row)
 
     def list_configs(self) -> list[dict[str, Any]]:
@@ -271,10 +318,15 @@ class Store:
                 values,
             )
 
-    def set_run_status(self, run_id: str, status: str, ended_at: str | None = None) -> None:
+    def set_run_status(
+        self, run_id: str, status: str, ended_at: str | None = None
+    ) -> None:
         """Close a run; ``ended_at`` keeps the remote timestamp when importing a bundle."""
         with self.connect() as con:
-            con.execute("UPDATE runs SET status = ?, ended_at = ? WHERE id = ?", (status, ended_at or now_iso(), run_id))
+            con.execute(
+                "UPDATE runs SET status = ?, ended_at = ? WHERE id = ?",
+                (status, ended_at or now_iso(), run_id),
+            )
 
     def link_dataset(self, run_id: str, role: str, dataset_version_id: int) -> None:
         with self.connect() as con:
@@ -287,7 +339,10 @@ class Store:
         with self.connect() as con:
             con.executemany(
                 "INSERT OR REPLACE INTO params(run_id, key, value) VALUES (?, ?, ?)",
-                [(run_id, k, json.dumps(v) if not isinstance(v, str) else v) for k, v in params.items()],
+                [
+                    (run_id, k, json.dumps(v) if not isinstance(v, str) else v)
+                    for k, v in params.items()
+                ],
             )
 
     def log_metrics(self, run_id: str, values: list[MetricValue]) -> None:
@@ -308,7 +363,10 @@ class Store:
 
     def set_tag(self, run_id: str, key: str, value: str) -> None:
         with self.connect() as con:
-            con.execute("INSERT OR REPLACE INTO tags(run_id, key, value) VALUES (?, ?, ?)", (run_id, key, value))
+            con.execute(
+                "INSERT OR REPLACE INTO tags(run_id, key, value) VALUES (?, ?, ?)",
+                (run_id, key, value),
+            )
 
     def system_run(self, experiment: str = "hub") -> str:
         """Return the synthetic run that anchors artifacts no training run owns.
@@ -334,7 +392,9 @@ class Store:
                 )
         return run_id
 
-    def add_artifact(self, run_id: str, kind: str, path: str, sha256: str | None) -> None:
+    def add_artifact(
+        self, run_id: str, kind: str, path: str, sha256: str | None
+    ) -> None:
         with self.connect() as con:
             con.execute(
                 "INSERT INTO artifacts(run_id, kind, path, sha256, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -342,7 +402,13 @@ class Store:
             )
 
     def add_checkpoint(
-        self, run_id: str, path: str, step: int | None, monitor: str | None, score: float | None, sha256: str | None
+        self,
+        run_id: str,
+        path: str,
+        step: int | None,
+        monitor: str | None,
+        score: float | None,
+        sha256: str | None,
     ) -> int:
         with self.connect() as con:
             cur = con.execute(
@@ -364,17 +430,22 @@ class Store:
         """An alias (``best``, ``prod``, ``<experiment>:best``), a numeric id, a run id or a path."""
         with self.connect() as con:
             row = con.execute(
-                "SELECT c.* FROM aliases a JOIN checkpoints c ON c.id = a.checkpoint_id WHERE a.name = ?", (ref,)
+                "SELECT c.* FROM aliases a JOIN checkpoints c ON c.id = a.checkpoint_id WHERE a.name = ?",
+                (ref,),
             ).fetchone()
             if row is None and ref.isdigit():
-                row = con.execute("SELECT * FROM checkpoints WHERE id = ?", (int(ref),)).fetchone()
-            if row is None:
                 row = con.execute(
-                    "SELECT * FROM checkpoints WHERE run_id LIKE ? ORDER BY id DESC LIMIT 1", (ref + "%",)
+                    "SELECT * FROM checkpoints WHERE id = ?", (int(ref),)
                 ).fetchone()
             if row is None:
                 row = con.execute(
-                    "SELECT * FROM checkpoints WHERE path = ? OR path LIKE ?", (ref, "%" + ref.rstrip("/"))
+                    "SELECT * FROM checkpoints WHERE run_id LIKE ? ORDER BY id DESC LIMIT 1",
+                    (ref + "%",),
+                ).fetchone()
+            if row is None:
+                row = con.execute(
+                    "SELECT * FROM checkpoints WHERE path = ? OR path LIKE ?",
+                    (ref, "%" + ref.rstrip("/")),
                 ).fetchone()
         if row is None:
             raise KeyError(f"no checkpoint {ref!r}; run `ml-cli ckpt list`")
@@ -411,7 +482,10 @@ class Store:
             query += " WHERE r.experiment = ?"
             params.append(experiment)
         with self.connect() as con:
-            return [dict(row) for row in con.execute(query + " ORDER BY c.id", params).fetchall()]
+            return [
+                dict(row)
+                for row in con.execute(query + " ORDER BY c.id", params).fetchall()
+            ]
 
     def list_aliases(self) -> list[dict[str, Any]]:
         """Alias names with the checkpoint and run they point at."""
@@ -440,7 +514,9 @@ class Store:
                 for table in tables
             }
 
-    def list_runs(self, experiment: str | None = None, kind: str | None = None, limit: int = 25) -> list[dict]:
+    def list_runs(
+        self, experiment: str | None = None, kind: str | None = None, limit: int = 25
+    ) -> list[dict]:
         query = (
             "SELECT r.id, r.name, r.experiment, r.kind, r.status, r.started_at, r.ended_at,"
             " (SELECT name || '@v' || version FROM configs c WHERE c.id = r.config_id) AS config,"
@@ -485,20 +561,39 @@ class Store:
         run_id = self.resolve_run_id(ref)
         with self.connect() as con:
             r = con.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
-            ds_rows = con.execute("SELECT role, dataset_version_id FROM run_datasets WHERE run_id = ?", (run_id,))
+            ds_rows = con.execute(
+                "SELECT role, dataset_version_id FROM run_datasets WHERE run_id = ?",
+                (run_id,),
+            )
             ds = {row["role"]: row["dataset_version_id"] for row in ds_rows}
             params = {
                 row["key"]: row["value"]
-                for row in con.execute("SELECT key, value FROM params WHERE run_id = ?", (run_id,))
+                for row in con.execute(
+                    "SELECT key, value FROM params WHERE run_id = ?", (run_id,)
+                )
             }
             metrics = [
-                MetricValue(key=m["key"], value=m["value"], split=m["split"], group=m["grp"], step=m["step"])
+                MetricValue(
+                    key=m["key"],
+                    value=m["value"],
+                    split=m["split"],
+                    group=m["grp"],
+                    step=m["step"],
+                )
                 for m in con.execute(
-                    "SELECT * FROM latest_metrics WHERE run_id = ? ORDER BY key, split, grp", (run_id,)
+                    "SELECT * FROM latest_metrics WHERE run_id = ? ORDER BY key, split, grp",
+                    (run_id,),
                 )
             ]
-            tags = {t["key"]: t["value"] for t in con.execute("SELECT key, value FROM tags WHERE run_id = ?", (run_id,))}
-            ckpt_rows = con.execute("SELECT * FROM checkpoints WHERE run_id = ? ORDER BY id", (run_id,)).fetchall()
+            tags = {
+                t["key"]: t["value"]
+                for t in con.execute(
+                    "SELECT key, value FROM tags WHERE run_id = ?", (run_id,)
+                )
+            }
+            ckpt_rows = con.execute(
+                "SELECT * FROM checkpoints WHERE run_id = ? ORDER BY id", (run_id,)
+            ).fetchall()
         return Run(
             id=r["id"],
             name=r["name"],
@@ -509,7 +604,9 @@ class Store:
             ended_at=r["ended_at"],
             config=self.get_config(r["config_id"]) if r["config_id"] else None,
             parent_checkpoint_id=r["parent_checkpoint_id"],
-            datasets={role: self.get_dataset_version_by_id(vid) for role, vid in ds.items()},
+            datasets={
+                role: self.get_dataset_version_by_id(vid) for role, vid in ds.items()
+            },
             params=params,
             metrics=metrics,
             checkpoints=[self._checkpoint(c) for c in ckpt_rows],
@@ -523,7 +620,9 @@ class Store:
             notes=r["notes"],
         )
 
-    def metric_table(self, keys: list[str] | None, split: str | None, experiment: str | None) -> list[dict]:
+    def metric_table(
+        self, keys: list[str] | None, split: str | None, experiment: str | None
+    ) -> list[dict]:
         query = (
             "SELECT r.id AS run_id, r.name, r.experiment, r.kind, m.key, m.split, m.grp, m.value"
             " FROM latest_metrics m JOIN runs r ON r.id = m.run_id WHERE 1 = 1"
@@ -539,7 +638,12 @@ class Store:
             query += " AND r.experiment = ?"
             params.append(experiment)
         with self.connect() as con:
-            return [dict(r) for r in con.execute(query + " ORDER BY r.started_at, m.key, m.grp", params)]
+            return [
+                dict(r)
+                for r in con.execute(
+                    query + " ORDER BY r.started_at, m.key, m.grp", params
+                )
+            ]
 
     def metric_history(self, run_id: str, key: str, split: str = "") -> list[dict]:
         with self.connect() as con:
@@ -609,12 +713,12 @@ class Store:
                 ).fetchall()
             ]
             for row in rows:
-                replacement = f"{new_prefix}{row['path'][len(old_prefix):]}"
+                replacement = f"{new_prefix}{row['path'][len(old_prefix) :]}"
                 con.execute(
-                    "UPDATE artifacts SET path = ? WHERE id = ?", (replacement, row["id"])
+                    "UPDATE artifacts SET path = ? WHERE id = ?",
+                    (replacement, row["id"]),
                 )
             return len(rows)
-
 
     # -- row mappers --------------------------------------------------------
     @staticmethod
@@ -663,7 +767,12 @@ class Store:
 
     def _checkpoint(self, row: sqlite3.Row) -> Checkpoint:
         with self.connect() as con:
-            aliases = [a["name"] for a in con.execute("SELECT name FROM aliases WHERE checkpoint_id = ?", (row["id"],))]
+            aliases = [
+                a["name"]
+                for a in con.execute(
+                    "SELECT name FROM aliases WHERE checkpoint_id = ?", (row["id"],)
+                )
+            ]
         return Checkpoint(
             id=row["id"],
             run_id=row["run_id"],

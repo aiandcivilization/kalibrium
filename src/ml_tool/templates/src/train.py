@@ -26,17 +26,18 @@ from ml_tool.tracking import Tracker
 from sklearn.dummy import DummyClassifier, DummyRegressor
 
 if TYPE_CHECKING:
-    import pandas as pd
+    import polars as pl
 
 
 def feature_matrix(
-    frame: pd.DataFrame, target: str, drop: list[str]
-) -> tuple[pd.DataFrame, pd.Series]:
+    frame: pl.DataFrame, target: str, drop: list[str]
+) -> tuple[pl.DataFrame, pl.Series]:
     """Select numeric features and the target, with a simple missing-value rule."""
     usable = [
         column for column in frame.columns if column != target and column not in drop
     ]
-    matrix = frame[usable].select_dtypes(include=[np.number]).fillna(0.0)
+    numeric = [column for column in usable if frame.schema[column].is_numeric()]
+    matrix = frame.select(numeric).fill_null(0)
     return matrix, frame[target]
 
 
@@ -47,12 +48,13 @@ def build_model(task: str, seed: int) -> Any:
     return DummyClassifier(strategy="prior", random_state=seed)
 
 
-def predict(model: Any, matrix: pd.DataFrame, task: str) -> tuple[np.ndarray, Any]:
+def predict(model: Any, matrix: pl.DataFrame, task: str) -> tuple[np.ndarray, Any]:
     """Return predictions and probabilities (probabilities for classification)."""
-    prediction = model.predict(matrix)
+    values = matrix.to_numpy()
+    prediction = model.predict(values)
     proba = None
     if task != "regression" and hasattr(model, "predict_proba"):
-        proba = model.predict_proba(matrix)
+        proba = model.predict_proba(values)
     return prediction, proba
 
 
@@ -76,19 +78,23 @@ def main() -> None:
     drop = list(data.get("drop_columns", []))
     primary = "rmse" if task == "regression" else "f1_macro"
     mode = "min" if task == "regression" else "max"
-    carry_columns = list(
-        config.get("evaluation", {}).get("carry_columns", []) or []
-    )
+    carry_columns = list(config.get("evaluation", {}).get("carry_columns", []) or [])
 
     store = Store.open()
     frames = splits.resolve_splits(store, config)
-    train = frames["train"].dropna(subset=[target])
+    train = frames["train"].drop_nulls(subset=[target])
     features, truth = feature_matrix(train, target, drop)
     feature_names = list(features.columns)
     model = build_model(task, seed)
-    model.fit(train[feature_names].fillna(0.0), truth)
+    model.fit(
+        train.select(feature_names).fill_null(0).to_numpy(),
+        truth.to_numpy(),
+    )
     classes = (
-        [str(value) for value in getattr(model, "classes_", np.unique(truth))]
+        [
+            str(value)
+            for value in getattr(model, "classes_", np.unique(truth.to_numpy()))
+        ]
         if task != "regression"
         else None
     )
@@ -119,7 +125,9 @@ def main() -> None:
             if target not in frame.columns:
                 continue
             matrix, split_truth = feature_matrix(frame, target, drop)
-            prediction, proba = predict(model, matrix[feature_names].fillna(0.0), task)
+            prediction, proba = predict(
+                model, matrix.select(feature_names).fill_null(0), task
+            )
             summary = run.log_evaluation(
                 role,
                 split_truth,

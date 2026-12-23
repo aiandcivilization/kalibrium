@@ -111,9 +111,7 @@ def init_project(
     if not experiment_existed:
         relative_experiment = experiment.relative_to(root)
         created_dirs.append(str(relative_experiment))
-        created_dirs.extend(
-            str(relative_experiment / name) for name in layout.SUBDIRS
-        )
+        created_dirs.extend(str(relative_experiment / name) for name in layout.SUBDIRS)
 
     templates = _template_root()
     for template_name, destination in TEMPLATE_FILES.items():

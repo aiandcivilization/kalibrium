@@ -352,6 +352,9 @@ def split_make(
     ],
     test_size: float = typer.Option(0.2, "--test-size", help="Test share, e.g. 0.2"),
     valid_size: float = typer.Option(0.0, "--valid-size", help="Validation share"),
+    calib_size: float = typer.Option(
+        0.0, "--calib-size", help="Isolated calibration share (temporal)"
+    ),
     method: str = typer.Option("random", "--method", help="random | temporal"),
     time_col: str = typer.Option(None, "--time-col", help="Date column (temporal)"),
     group_col: str = typer.Option(
@@ -361,10 +364,21 @@ def split_make(
     key_col: str = typer.Option(
         None, "--key-col", help="Key that must never repeat across roles"
     ),
+    gap: int = typer.Option(
+        0, "--gap", help="Units dropped between temporal roles (use horizon)"
+    ),
+    embargo: int = typer.Option(
+        0, "--embargo", help="Extra units dropped at each temporal boundary"
+    ),
+    by_timestamp: bool = typer.Option(
+        True,
+        "--by-timestamp/--by-rows",
+        help="Cut temporal splits on unique timestamps instead of row count",
+    ),
     seed: int = typer.Option(42, "--seed", help="Random seed"),
     out: Annotated[Path | None, typer.Option("--out", help="Output folder")] = None,
 ) -> None:
-    """Split one source by percentage and write one parquet per role.
+    """Split one source and write one parquet per role, leak-free for temporal.
 
     Outputs: source,plan,roles,directory,files
     """
@@ -378,11 +392,15 @@ def split_make(
             method=method,
             test_size=test_size,
             valid_size=valid_size,
+            calib_size=calib_size,
             seed=seed,
             stratify=stratify,
             group_col=group_col,
             time_col=time_col,
             key_col=key_col,
+            gap=gap,
+            embargo=embargo,
+            by_timestamp=by_timestamp,
         )
     except (ValueError, KeyError, FileNotFoundError) as exc:
         _fail(
@@ -400,11 +418,15 @@ def split_make(
         method=method,
         test_size=test_size,
         valid_size=valid_size,
+        calib_size=calib_size,
         seed=seed,
         stratify=stratify,
         group_col=group_col,
         time_col=time_col,
         key_col=key_col,
+        gap=gap,
+        embargo=embargo,
+        by_timestamp=by_timestamp,
         role_sources={"source": source},
     )
     written = splits.write_splits(parts, target, plan)
@@ -417,6 +439,176 @@ def split_make(
             "files": written["files"],
         }
     )
+
+
+@split_app.command("walk-forward")
+def split_walk_forward(
+    source: Annotated[
+        str, typer.Argument(help="Dataset ref (all@v1) or CSV/parquet path")
+    ],
+    time_col: str = typer.Option(..., "--time-col", help="Chronological time column"),
+    n_splits: int = typer.Option(5, "--folds", help="Number of walk-forward folds"),
+    gap: int = typer.Option(0, "--gap", help="Units dropped before each validation"),
+    embargo: int = typer.Option(0, "--embargo", help="Extra boundary units dropped"),
+    horizon: int = typer.Option(
+        0, "--horizon", help="Label horizon to purge when no --label-end-col"
+    ),
+    label_end_col: str = typer.Option(
+        None, "--label-end-col", help="Column holding each row's label window end"
+    ),
+    train_window: int = typer.Option(
+        None,
+        "--train-window",
+        help="Rolling training window in units (default expanding)",
+    ),
+    key_col: str = typer.Option(
+        None, "--key-col", help="Key that must never repeat across roles"
+    ),
+) -> None:
+    """Draw leak-free walk-forward or purged time-series folds.
+
+    Outputs: source,plan,folds[]{fold,n_train,n_valid,train_min,train_max,valid_min,valid_max}
+    """
+    from ml_tool import splits
+
+    store = _optional_store()
+    try:
+        frame = splits.read_source(store, source)
+        if label_end_col or horizon > 0:
+            splitter: Any = splits.PurgedTimeSeriesSplitter(
+                time_col,
+                n_splits=n_splits,
+                label_end_col=label_end_col,
+                horizon=horizon,
+                embargo=embargo,
+                train_window=train_window,
+                key_col=key_col,
+            )
+            method = "purged_time_series"
+        else:
+            splitter = splits.WalkForwardSplitter(
+                time_col,
+                n_splits=n_splits,
+                gap=gap,
+                embargo=embargo,
+                train_window=train_window,
+                key_col=key_col,
+            )
+            method = "walk_forward"
+        folds = splitter.folds(frame)
+    except (ValueError, KeyError, FileNotFoundError) as exc:
+        _fail(
+            str(exc).strip("'\""),
+            origin="tool",
+            next_command="ml-cli split walk-forward --help",
+        )
+    rows = [
+        {
+            "fold": int(fold["fold"]),
+            "n_train": int(fold["train"].height),
+            "n_valid": int(fold["valid"].height),
+            "train_min": str(fold["train"][time_col].min()),
+            "train_max": str(fold["train"][time_col].max()),
+            "valid_min": str(fold["valid"][time_col].min()),
+            "valid_max": str(fold["valid"][time_col].max()),
+        }
+        for fold in folds
+    ]
+    _emit(
+        {
+            "source": source,
+            "plan": {
+                "method": method,
+                "time_col": time_col,
+                "folds": n_splits,
+                "gap": gap,
+                "embargo": embargo,
+                "horizon": horizon,
+                "label_end_col": label_end_col,
+                "train_window": train_window,
+            },
+            "folds": rows,
+        }
+    )
+
+
+@split_app.command("audit")
+def split_audit(
+    config: Annotated[
+        Path, typer.Argument(help="Resolved config holding the data: block")
+    ],
+    time_col: str = typer.Option(
+        None, "--time-col", help="Override the chronological time column"
+    ),
+    min_gap: int = typer.Option(
+        None,
+        "--min-gap",
+        help="Minimum skipped units between roles (default: split gap + embargo)",
+    ),
+) -> None:
+    """Check split chronology, timestamps and purge gap for leakage.
+
+    Outputs: config,ok,time_col,min_gap,roles,boundaries
+    """
+    from ml_tool import splits
+
+    store = _optional_store()
+    try:
+        resolved = configs.resolve_inheritance(config)
+        parts = splits.resolve_splits(store, resolved)
+        data = resolved.get("data", {}) if isinstance(resolved, dict) else {}
+        spec = data.get("split", {}) if isinstance(data, dict) else {}
+        spec_time = None
+        if isinstance(spec, dict):
+            spec_time = spec.get("time") or spec.get("time_col")
+        data_time = None
+        if isinstance(data, dict):
+            data_time = data.get("date_column") or data.get("time_column")
+        resolved_time = time_col or spec_time or data_time
+        if not resolved_time:
+            raise ValueError("no time column found; pass --time-col")
+        required_gap = (
+            min_gap
+            if min_gap is not None
+            else int(spec.get("gap", 0) if isinstance(spec, dict) else 0)
+            + int(spec.get("embargo", 0) if isinstance(spec, dict) else 0)
+        )
+        frame: Any = None
+        single = None
+        if isinstance(data, dict):
+            single = data.get("dataset") or data.get("source")
+            if single is None:
+                for key in ("sources", "files", "datasets"):
+                    block = data.get(key)
+                    if isinstance(block, dict) and len(block) == 1:
+                        single = next(iter(block.values()))
+                        break
+        if single is not None and store is not None:
+            try:
+                frame = splits.read_source(store, str(single))
+            except (ValueError, KeyError, FileNotFoundError):
+                frame = None
+        elif single is not None:
+            try:
+                frame = splits.read_source(None, str(single))
+            except (ValueError, KeyError, FileNotFoundError):
+                frame = None
+        report = splits.audit_temporal_split(
+            parts,
+            time_col=str(resolved_time),
+            frame=frame,
+            min_gap=required_gap,
+            by_timestamp=bool(spec.get("by_timestamp", True))
+            if isinstance(spec, dict)
+            else True,
+        )
+    except (ValueError, KeyError, FileNotFoundError) as exc:
+        _fail(
+            str(exc).strip("'\""),
+            origin="tool",
+            next_command="ml-cli split audit --help",
+        )
+    _emit({"config": str(config), **report})
 
 
 @migrate_app.command("layout")

@@ -122,9 +122,7 @@ def resolve_inheritance(path: str | Path) -> dict[str, Any]:
     return _resolve_inheritance(source, ())
 
 
-def _resolve_inheritance(
-    source: Path, seen: tuple[Path, ...]
-) -> dict[str, Any]:
+def _resolve_inheritance(source: Path, seen: tuple[Path, ...]) -> dict[str, Any]:
     """Recursive worker for :func:`resolve_inheritance` with cycle detection."""
     resolved = source.resolve()
     if resolved in seen:
@@ -146,10 +144,10 @@ def _resolve_inheritance(
         if not parent_path.is_absolute():
             parent_path = resolved.parent / parent_path
         if not parent_path.exists():
-            raise FileNotFoundError(
-                f"{source}: parent config not found: {parent_path}"
-            )
-        merged = deep_merge(merged, _resolve_inheritance(parent_path, (*seen, resolved)))
+            raise FileNotFoundError(f"{source}: parent config not found: {parent_path}")
+        merged = deep_merge(
+            merged, _resolve_inheritance(parent_path, (*seen, resolved))
+        )
     return deep_merge(merged, config)
 
 
