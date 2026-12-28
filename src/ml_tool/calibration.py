@@ -149,6 +149,15 @@ def _bin_stats(
     edges: NDArray[np.float64],
 ) -> tuple[NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]]:
     """Per-bin count, accuracy and mean confidence (NaN for empty bins)."""
+    from ml_tool._numba_kernels import get_kernels
+
+    kernels = get_kernels()
+    if kernels is not None:
+        return kernels["bin_stats_nb"](
+            np.ascontiguousarray(scores, dtype=np.float64),
+            np.ascontiguousarray(correct, dtype=np.float64),
+            np.ascontiguousarray(edges, dtype=np.float64),
+        )
     n_bins = edges.size - 1
     index = np.searchsorted(edges, scores, side="right") - 1
     index = np.clip(index, 0, n_bins - 1)

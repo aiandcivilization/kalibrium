@@ -19,7 +19,6 @@ from typing import Any
 
 import numpy as np
 import polars as pl
-from ml_tool.ontology import MetricValue
 from scipy import stats
 from sklearn.metrics import (
     cohen_kappa_score,
@@ -29,6 +28,8 @@ from sklearn.metrics import (
     r2_score,
     roc_auc_score,
 )
+
+from ml_tool.ontology import MetricValue
 
 NORMALIZATIONS = ("true", "pred", "all")
 
@@ -234,6 +235,17 @@ def pinball_loss(y: Iterable[float], q_pred: Iterable[float], quantile: float) -
     pred = _prepare_numeric(q_pred, "q_pred")
     _require_same_size(truth, pred)
     delta = truth - pred
+    from ml_tool._numba_kernels import get_kernels
+
+    kernels = get_kernels()
+    if kernels is not None:
+        return float(
+            kernels["pinball_loss_nb"](
+                np.ascontiguousarray(truth, dtype=np.float64),
+                np.ascontiguousarray(pred, dtype=np.float64),
+                float(quantile),
+            )
+        )
     return float(np.mean(np.maximum(quantile * delta, (quantile - 1.0) * delta)))
 
 
@@ -267,6 +279,18 @@ def winkler_score(
     _require_same_size(truth, lower, upper)
     if np.any(lower > upper + tol):
         raise ValueError("every lower bound must be <= its upper bound")
+    from ml_tool._numba_kernels import get_kernels
+
+    kernels = get_kernels()
+    if kernels is not None:
+        return float(
+            kernels["winkler_score_nb"](
+                np.ascontiguousarray(truth, dtype=np.float64),
+                np.ascontiguousarray(lower, dtype=np.float64),
+                np.ascontiguousarray(upper, dtype=np.float64),
+                float(alpha),
+            )
+        )
     below = np.maximum(lower - truth, 0.0)
     above = np.maximum(truth - upper, 0.0)
     score = (upper - lower) + (2.0 / alpha) * (below + above)

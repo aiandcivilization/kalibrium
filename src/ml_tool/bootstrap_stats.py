@@ -124,10 +124,21 @@ def bootstrap_ci(
     total = float(cells.sum())
     probabilities = (cells / total).ravel()
     rng = np.random.default_rng(seed)
-    draws = np.empty(n_boot, dtype=float)
-    for index in range(n_boot):
-        resample = rng.multinomial(int(total), probabilities).reshape(cells.shape)
-        draws[index] = metrics_from_confusion(resample, labels)[metric]
+    from ml_tool._numba_kernels import METRIC_CODES, get_kernels
+
+    kernels = get_kernels()
+    metric_code = METRIC_CODES.get(metric)
+    if kernels is not None and metric_code is not None:
+        resamples = rng.multinomial(int(total), probabilities, size=n_boot).astype(
+            np.float64
+        )
+        resamples = np.ascontiguousarray(resamples.reshape((n_boot, *cells.shape)))
+        draws = kernels["confusion_metric_batch_nb"](resamples, metric_code)
+    else:
+        draws = np.empty(n_boot, dtype=float)
+        for index in range(n_boot):
+            resample = rng.multinomial(int(total), probabilities).reshape(cells.shape)
+            draws[index] = metrics_from_confusion(resample, labels)[metric]
     lower, upper = np.percentile(draws, [(1 - level) * 50, (1 + level) * 50])
     return {
         "value": values[metric],
