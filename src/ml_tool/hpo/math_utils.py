@@ -4,10 +4,14 @@ from __future__ import annotations
 
 from ml_tool.hpo._base import *  # noqa: F403
 from ml_tool.hpo.kernels_numba import (
+    _crowding_distance_nb,
+    _erfcx_pos_nb,
     _fit_power_lambda_nb,
-    _power_profile_ll_nb,
+    _log_ei_nb,
+    _log_ndtr_nb,
+    _non_dominated_ranks_nb,
+    _norm_cdf_nb,
 )
-
 
 # ---------------------------------------------------------------------------
 # Pure-NumPy / SciPy fallbacks (when force_numpy=True or Numba is unavailable)

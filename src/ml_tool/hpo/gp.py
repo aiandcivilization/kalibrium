@@ -7,7 +7,6 @@ from ml_tool.hpo.kernels_numba import (
     _fit_gp_adam_nb,
     _gp_nll_and_grad_nb,
     _gp_predict_nb,
-    _matern52_cross_nb,
     _matern52_train_kernel_nb,
 )
 from ml_tool.hpo.math_utils import (
@@ -16,7 +15,6 @@ from ml_tool.hpo.math_utils import (
     _matern52_train_kernel_np,
     _median_1d_lengthscales,
 )
-
 
 # ---------------------------------------------------------------------------
 # Gaussian Process Surrogate (ARD Matérn-5/2 + Linear + Kumaraswamy warping)
@@ -258,8 +256,20 @@ class _Matern52GP:
         else:
             K_f, _, _ = _matern52_train_kernel_np(self.W, self.ell, self.sf2)
         W_c = self.W - 0.5
-        K = K_f + self.slin2 * (W_c @ W_c.T) + (self.sn2 + 1e-6) * np.eye(len(U_arr))
-        self.L = np.linalg.cholesky(K)
+        K_base = K_f + self.slin2 * (W_c @ W_c.T) + self.sn2 * np.eye(len(U_arr))
+        eye_n = np.eye(len(U_arr))
+        L = None
+        for jitter in (1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1):
+            try:
+                L = np.linalg.cholesky(K_base + jitter * eye_n)
+                break
+            except np.linalg.LinAlgError:
+                continue
+        if L is None:
+            # Diagonal fallback keeps optimization alive on degenerate duplicate inputs.
+            diag = np.maximum(np.diag(K_base), 1e-3)
+            L = np.diag(np.sqrt(diag))
+        self.L = L
         self.alpha = np.linalg.solve(self.L.T, np.linalg.solve(self.L, yc))
 
     def predict(self, U_query: FloatArray) -> tuple[FloatArray, FloatArray]:

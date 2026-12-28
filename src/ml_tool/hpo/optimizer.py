@@ -7,25 +7,20 @@ from ml_tool.hpo.gp import _Matern52GP
 from ml_tool.hpo.kernels_numba import (
     _evolve_mace_nb,
     _mace_objectives_nb,
-    _merge_archive_nb,
-    _non_dominated_ranks_nb,
     _novel_mask_nb,
-    _pairwise_dominates_nb,
+    _nsga2_select_nb,
     _pareto_front_mask_nb,
 )
 from ml_tool.hpo.math_utils import (
     _binary_tournament_np,
     _crowding_distance,
     _fast_non_dominated_fronts,
-    _fit_power_lambda_and_transform,
-    _fit_yeo_johnson,
     _log_expected_improvement,
-    _norm_cdf_vec,
+    _log_ndtr_vec,
     _sbx_and_poly_mutate_np,
     rank_gaussian_warp,
 )
 from ml_tool.hpo.space import HpoParam, ParameterSpace
-
 
 # ---------------------------------------------------------------------------
 # HEBO Optimizer
@@ -130,23 +125,54 @@ class HEBOOptimizer:
         configs: Sequence[Mapping[str, float | int]],
         scores: Sequence[float],
     ) -> None:
-        """Record observed evaluation scores (lower is better)."""
+        """Record observed evaluation scores (lower is better).
+
+        Non-finite scores (``NaN`` / ``±inf`` from crashed trials) are kept as
+        ``NaN`` internally and replaced by a worst-finite penalty during GP
+        fitting so a single failed trial never poisons the surrogate or ``best()``.
+        """
         if len(configs) != len(scores):
             raise ValueError("configs and scores must have the same length")
         for cfg, score in zip(configs, scores, strict=True):
+            val = float(score)
             self._X_obs.append(self.space.encode(cfg))
-            self._y_obs.append(float(score))
+            self._y_obs.append(val if math.isfinite(val) else float("nan"))
+
+    def _finite_y_array(self) -> FloatArray:
+        """Return observed scores with non-finite entries mapped to a penalty."""
+        y_raw = np.asarray(self._y_obs, dtype=np.float64)
+        finite_mask = np.isfinite(y_raw)
+        if not np.any(finite_mask):
+            return np.zeros_like(y_raw)
+        if np.all(finite_mask):
+            return y_raw
+        f_vals = y_raw[finite_mask]
+        span = float(np.max(f_vals) - np.min(f_vals))
+        penalty = float(np.max(f_vals) + (span if span > 0.0 else 1.0))
+        return np.where(finite_mask, y_raw, penalty)
+
+    def _config_key(self, u: FloatArray) -> tuple[float | int, ...]:
+        """Hashable key in native decoded space (prevents integer-rounding dupes)."""
+        cfg = self.space.decode(u)
+        return tuple(
+            int(cfg[p.name]) if p.scale == "int" else round(float(cfg[p.name]), 9)
+            for p in self.space.params
+        )
 
     @property
     def n_observations(self) -> int:
         return len(self._y_obs)
 
     def best(self) -> tuple[dict[str, float | int], float]:
-        """Return ``(best_config, best_score)`` among all observed evaluations."""
+        """Return ``(best_config, best_score)`` among finite observed evaluations."""
         if not self._y_obs:
             raise RuntimeError("No observations have been recorded yet")
-        best_idx = int(np.argmin(self._y_obs))
-        return self.space.decode(self._X_obs[best_idx]), float(self._y_obs[best_idx])
+        y_raw = np.asarray(self._y_obs, dtype=np.float64)
+        finite_idx = np.flatnonzero(np.isfinite(y_raw))
+        if finite_idx.size == 0:
+            raise RuntimeError("All recorded observations are non-finite")
+        best_idx = int(finite_idx[int(np.argmin(y_raw[finite_idx]))])
+        return self.space.decode(self._X_obs[best_idx]), float(y_raw[best_idx])
 
     @property
     def best_config(self) -> dict[str, float | int]:
@@ -336,10 +362,10 @@ class HEBOOptimizer:
 
         pop = self.rng.uniform(0.0, 1.0, size=(self.pool_size, d))
         if len(obs_ref) > 0:
-            y_arr = np.asarray(self._y_obs, dtype=np.float64)
+            y_arr = self._finite_y_array()
             elite_idx = np.argsort(y_arr)[: min(8, len(y_arr))]
             for k, idx in enumerate(elite_idx):
-                if k * 4 < self.pool_size:
+                if k * 4 < self.pool_size and int(idx) < len(obs_ref):
                     pop[k * 4] = np.clip(
                         obs_ref[idx] + self.rng.normal(0.0, 0.05, size=d), 0.0, 1.0
                     )
@@ -475,7 +501,7 @@ class HEBOOptimizer:
 
         if len(picked) < n and len(self._y_obs) >= min(6, self.n_init):
             X_arr = np.vstack(self._X_obs)
-            y_raw = np.asarray(self._y_obs, dtype=np.float64)
+            y_raw = self._finite_y_array()
             y_warped = rank_gaussian_warp(
                 y_raw, winsor_upper_quantile=self.winsor_upper_quantile
             )
@@ -551,17 +577,31 @@ class HEBOOptimizer:
                     seen_ids.add(idx)
                     ordered_ids.append(idx)
 
+            seen_native = {self._config_key(x) for x in self._X_obs + picked}
             for idx in ordered_ids:
                 if len(picked) >= n:
                     break
                 cand = novel[idx]
+                key = self._config_key(cand)
+                if key in seen_native:
+                    continue
                 if not any(
                     float(np.max(np.abs(cand - p))) < self.min_dist for p in picked
                 ):
                     picked.append(cand)
+                    seen_native.add(key)
 
+        fallback_tries = 0
+        seen_native = {self._config_key(x) for x in self._X_obs + picked}
         while len(picked) < n:
-            picked.append(self.rng.uniform(0.0, 1.0, size=self.space.dim))
+            cand = self.rng.uniform(0.0, 1.0, size=self.space.dim)
+            key = self._config_key(cand)
+            if key not in seen_native or fallback_tries >= 32:
+                picked.append(cand)
+                seen_native.add(key)
+                fallback_tries = 0
+            else:
+                fallback_tries += 1
 
         return self.space.decode_batch(np.vstack(picked[:n]))
 
