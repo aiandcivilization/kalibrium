@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from ml_tool.remote.bundle import build_bundle, build_requirements, build_wheel
 from ml_tool.remote.driver import (
+    _stream,
     exec_shell,
     job_logs,
     job_start,
@@ -16,16 +19,21 @@ from ml_tool.remote.driver import (
     session_status,
     sessions,
     stop_safe,
+    stop_session,
     usage_safe,
 )
 from ml_tool.remote.errors import *  # noqa: F403
 from ml_tool.remote.guards import (
+    config_dataset_refs,
     guard_datasets,
     parse_dataset_args,
     plan_entry,
     resolve_versions,
 )
 from ml_tool.remote.transfer import export_run, import_run
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 # ---------------------------------------------------------------------------

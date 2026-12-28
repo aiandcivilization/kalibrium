@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ml_tool.remote.bundle import _read_tar_member, _write_tar
+from ml_tool.remote.bundle import _copy_tree, _read_tar_member, _write_tar
 from ml_tool.remote.errors import *  # noqa: F403
 
 

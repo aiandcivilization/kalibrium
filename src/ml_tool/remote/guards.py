@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from ml_tool.remote.errors import *  # noqa: F403
+
+if TYPE_CHECKING:
+    from ml_tool.ontology import DatasetVersion
 
 
 # ---------------------------------------------------------------------------
