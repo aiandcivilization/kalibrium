@@ -3,15 +3,21 @@
 > Editorial matplotlib style engine, static study charts, imbalance/overfitting/probabilistic diagnostic plots, cascade charts, and galleries.
 
 - **Namespace:** `kalibrium.viz`
-- **Modules:** `6` · **Classes:** `0` · **Functions:** `85` · **Lines:** `6,975`
+- **Modules:** `12` · **Classes:** `0` · **Functions:** `85` · **Lines:** `6,934`
 
 ## Overview
 
 | Module | Lines | Classes | Functions | Summary |
 |---|---:|---:|---:|---|
 | `ml_tool.plot_style` | 1406 | 0 | 50 | One editorial style engine for every ml-cli chart. |
-| `ml_tool.plots` | 2425 | 0 | 14 | Static charts for ml-cli, built on matplotlib only. |
-| `ml_tool.plots_ml` | 1686 | 0 | 13 | Diagnostic charts for imbalance, overfitting and probabilistic forecasts. |
+| `ml_tool.viz_plots.common` | 243 | 0 | 1 | Shared imports, style re-exports, and headline chart for ``ml_tool.plots``. |
+| `ml_tool.viz_plots.confusion` | 290 | 0 | 2 | Confusion matrix panels and side-by-side comparison charts. |
+| `ml_tool.viz_plots.classification` | 625 | 0 | 3 | Period metric trends, per-class bars, and class distributions. |
+| `ml_tool.viz_plots.calibration` | 429 | 0 | 3 | Reliability diagrams, conformal coverage curves, and set-size histograms. |
+| `ml_tool.viz_plots.comparison` | 810 | 0 | 5 | Learning curves, leaderboards, stacked shares, dataset diffs, and benchmarks. |
+| `ml_tool.viz_ml.imbalance` | 555 | 0 | 3 | Imbalance diagnostics, confusion triples, and class-weight charts. |
+| `ml_tool.viz_ml.overfitting` | 432 | 0 | 3 | Overfitting curves, CV fold stability, and adversarial validation plots. |
+| `ml_tool.viz_ml.probabilistic` | 686 | 0 | 7 | Predicted-vs-actual, residual, interval coverage, PIT, and pinball plots. |
 | `ml_tool.plots_pipeline` | 831 | 0 | 5 | Charts for a multi-stage cascade benchmark. |
 | `ml_tool.plots_gallery` | 291 | 0 | 2 | End-to-end gallery of every chart in :mod:`ml_tool.plots`. |
 | `ml_tool.plots_ml_gallery` | 336 | 0 | 1 | End-to-end gallery of every chart in :mod:`ml_tool.plots_ml`. |
@@ -75,43 +81,97 @@ One editorial style engine for every ml-cli chart.
 - **`cvd_check(png_path, out_path, *, dpi)`**: Write a side-by-side original / deuteranopia / protanopia PNG.
 - **`cvd_report(paths, out_dir)`**: Run :func:`cvd_check` over every PNG in ``paths``.
 
-## `ml_tool.plots`
+## `ml_tool.viz_plots.common`
 
-Static charts for ml-cli, built on matplotlib only.
+Shared imports, style re-exports, and headline chart for ``ml_tool.plots``.
 
-*Source:* `src/ml_tool/plots.py` (2425 lines)
+*Source:* `src/ml_tool/viz_plots/common.py` (243 lines)
 
 ### Functions
 
 - **`plot_headline(value, label, sublabel, ax, *, title, note)`**: Big-number stat tile: the number is the only saturated mark.
+
+## `ml_tool.viz_plots.confusion`
+
+Confusion matrix panels and side-by-side comparison charts.
+
+*Source:* `src/ml_tool/viz_plots/confusion.py` (290 lines)
+
+### Functions
+
 - **`plot_confusion_matrix(cm, labels, normalize, title, ax, *, subtitle, footnote, xlabel, ylabel, annotations)`**: Confusion matrix in counts (count + row share) or row/column share.
 - **`plot_confusion_pair(cm_counts, labels, title, *, subtitle, footnote, xlabel, ylabel, annotations, panel_titles)`**: Recall and precision matrices, side by side on one percentage ramp.
+
+## `ml_tool.viz_plots.classification`
+
+Period metric trends, per-class bars, and class distributions.
+
+*Source:* `src/ml_tool/viz_plots/classification.py` (625 lines)
+
+### Functions
+
 - **`plot_metric_by_period(df, period_col, value_col, lo_col, hi_col, n_col, series_col, title, ylabel, reference,...)`**: Rate over time: accent line, CI band, n under the axis, labelled reference.
 - **`plot_per_class_bars(df, label_col, metric_cols, title, ax, subtitle, footnote, *, highlight, ci_cols, annot...)`**: Sorted horizontal bars, one panel per metric, accent on the weakest class.
 - **`plot_class_distribution(true_counts, pred_counts, title, ax, subtitle, footnote, *, highlight, annotations, xlabel)`**: Model bias per class: predicted minus true rows, one accent on the gap.
+
+## `ml_tool.viz_plots.calibration`
+
+Reliability diagrams, conformal coverage curves, and set-size histograms.
+
+*Source:* `src/ml_tool/viz_plots/calibration.py` (429 lines)
+
+### Functions
+
 - **`plot_reliability_diagram(curve_df, ece, title, subtitle, footnote, *, annotations, xlabel, ylabel, show_histogram)`**: Observed frequency against predicted probability, with the perfect line.
 - **`plot_coverage_curve(df, title, subtitle, footnote, *, annotations, xlabel, ylabel, show_set_size)`**: Empirical coverage against nominal level, with the perfect line.
 - **`plot_set_size_hist(sizes, title, ax, *, subtitle, footnote, annotations, xlabel, ylabel)`**: Histogram of prediction-set sizes with the median bar in accent.
+
+## `ml_tool.viz_plots.comparison`
+
+Learning curves, leaderboards, stacked shares, dataset diffs, and benchmarks.
+
+*Source:* `src/ml_tool/viz_plots/comparison.py` (810 lines)
+
+### Functions
+
 - **`plot_learning_curve(history, best_step, title, ylabel, ax, *, subtitle, footnote, highlight, annotations, x...)`**: Training curves: train in grey, validation in accent, best step marked.
 - **`plot_leaderboard(df, name_col, value_col, highlight, title, ax, *, subtitle, footnote, lower_is_better, ...)`**: Sorted horizontal bars of runs, one accent on the run the title names.
 - **`plot_stacked_share(df, category_col, part_col, value_col, title, ax, *, subtitle, footnote, palette, highl...)`**: 100 % stacked horizontal bars: part shares inside each category.
 - **`plot_dataset_diff(summary, *, title, subtitle, footnote, annotations)`**: Row deltas, per-column changes and the target shift of a dataset diff.
 - **`plot_checkpoint_benchmark(df, label_col, metric_cols, title, highlight, lower_is_better, subtitle, *, footnote, a...)`**: Small multiples: one bar panel per metric, best checkpoint highlighted.
 
-## `ml_tool.plots_ml`
+## `ml_tool.viz_ml.imbalance`
 
-Diagnostic charts for imbalance, overfitting and probabilistic forecasts.
+Imbalance diagnostics, confusion triples, and class-weight charts.
 
-*Source:* `src/ml_tool/plots_ml.py` (1686 lines)
+*Source:* `src/ml_tool/viz_ml/imbalance.py` (555 lines)
 
 ### Functions
 
 - **`plot_confusion_triple(cm_counts, labels, title, *, subtitle, footnote, annotations, xlabel, ylabel, include_c...)`**: Recall and precision matrices on one percentage ramp.
 - **`plot_imbalance(report, *, title, subtitle, footnote, annotations, highlight, xlabel)`**: Class shares sorted by size, minority classes in the accent colour.
 - **`plot_class_weights(weights_by_method, *, title, subtitle, footnote, palette, highlight, annotations, ylabel)`**: Grouped bars of per-class weights, one colour per weighting method.
+
+## `ml_tool.viz_ml.overfitting`
+
+Overfitting curves, CV fold stability, and adversarial validation plots.
+
+*Source:* `src/ml_tool/viz_ml/overfitting.py` (432 lines)
+
+### Functions
+
 - **`plot_overfitting(train_curve, valid_curve, best_iteration, metric_mode, *, title, subtitle, footnote, an...)`**: Train in grey, validation in accent, generalisation gap when it widens.
 - **`plot_cv_folds(df, *, title, subtitle, footnote, annotations, ylabel)`**: Per-fold scores as dots on a focused rate axis, with the mean and ±1 std.
 - **`plot_adversarial(df, *, title, subtitle, footnote, highlight, annotations, xlabel)`**: Ranked features that separate train from test, top drifting feature in accent.
+
+## `ml_tool.viz_ml.probabilistic`
+
+Predicted-vs-actual, residual, interval coverage, PIT, and pinball plots.
+
+*Source:* `src/ml_tool/viz_ml/probabilistic.py` (686 lines)
+
+### Functions
+
 - **`plot_predicted_vs_actual(y_true, y_pred, title, ax, *, subtitle, footnote, annotations, xlabel, ylabel)`**: Scatter of predictions against observations with the identity line.
 - **`plot_residuals(y_true, y_pred, title, *, subtitle, footnote, annotations, xlabel, ylabel)`**: Residuals against predictions and their histogram, two panels.
 - **`plot_interval_coverage(y, lo, hi, x, n_samples, nominal, *, title, subtitle, footnote, annotations, xlabel, yl...)`**: Prediction band over a window with missed points marked in status red.

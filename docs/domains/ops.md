@@ -3,7 +3,7 @@
 > SQLite run tracking, Hugging Face Hub publishing policy, checkpoint release, Google Colab runner, and project scaffolding.
 
 - **Namespace:** `kalibrium.ops`
-- **Modules:** `5` · **Classes:** `12` · **Functions:** `54` · **Lines:** `4,540`
+- **Modules:** `10` · **Classes:** `12` · **Functions:** `54` · **Lines:** `4,573`
 
 ## Overview
 
@@ -12,7 +12,12 @@
 | `ml_tool.tracking` | 848 | 2 | 0 | Run tracking: runs, metrics, artifacts and checkpoints in a project store. |
 | `ml_tool.hub` | 1195 | 3 | 11 | Hugging Face Hub export and import for an ml-cli project. |
 | `ml_tool.checkpoint_publication` | 334 | 2 | 0 | Release policy for publishing one ML checkpoint to the Hugging Face Hub. |
-| `ml_tool.remote_colab` | 2026 | 5 | 42 | Run an experiment on a Google Colab runtime, and move runs between stores. |
+| `ml_tool.remote.errors` | 167 | 2 | 0 | Shared imports, constants, and exception helpers for remote Colab runs. |
+| `ml_tool.remote.driver` | 338 | 0 | 18 | Subprocess wrapper around ``gpu-cli --provider colab``. |
+| `ml_tool.remote.guards` | 193 | 1 | 5 | Entrypoint planning, dataset resolution, and confidentiality guards. |
+| `ml_tool.remote.bundle` | 271 | 1 | 5 | Wheel building, SQLite snapshotting, and tar bundle assembly. |
+| `ml_tool.remote.transfer` | 442 | 0 | 2 | Idempotent run export/import between SQLite stores. |
+| `ml_tool.remote.runner` | 648 | 1 | 12 | Remote state tracking, job polling, execution orchestration, and CLI entrypoint. |
 | `ml_tool.scaffold` | 137 | 0 | 1 | Project scaffolding: canonical layout, study files and starter source. |
 
 ## `ml_tool.tracking`
@@ -88,11 +93,11 @@ Release policy for publishing one ML checkpoint to the Hugging Face Hub.
 - `operations(hub_module, existing_entries, run_id)`: Build Hub add/delete operations for files, manifest and optional prune.
 - `finalize_commit(api, repo_id, commit)`: Optionally squash history and return the authoritative head commit.
 
-## `ml_tool.remote_colab`
+## `ml_tool.remote.errors`
 
-Run an experiment on a Google Colab runtime, and move runs between stores.
+Shared imports, constants, and exception helpers for remote Colab runs.
 
-*Source:* `src/ml_tool/remote_colab.py` (2026 lines)
+*Source:* `src/ml_tool/remote/errors.py` (167 lines)
 
 ### Classes
 
@@ -100,13 +105,11 @@ Run an experiment on a Google Colab runtime, and move runs between stores.
 
 #### `class GuardRefusedError` — The confidentiality guard refused to send client data to Google.
 
-#### `class EntryPlan` — What to run, where its config lives, and how to invoke it remotely.
+## `ml_tool.remote.driver`
 
-- `remote_script()`: The script path as seen from the remote project root.
+Subprocess wrapper around ``gpu-cli --provider colab``.
 
-#### `class Bundle` — A built remote bundle, ready to be pushed.
-
-#### `class RunOptions` — Options of ``ml-cli colab run``.
+*Source:* `src/ml_tool/remote/driver.py` (338 lines)
 
 ### Functions
 
@@ -128,18 +131,68 @@ Run an experiment on a Google Colab runtime, and move runs between stores.
 - **`job_status(session, name)`**: Read a job's state without its log (the log is a separate call).
 - **`job_logs(session, name, lines)`**: Return the last lines of a job's log.
 - **`job_stop(session, name)`**: Kill a background job that overran its deadline.
+
+## `ml_tool.remote.guards`
+
+Entrypoint planning, dataset resolution, and confidentiality guards.
+
+*Source:* `src/ml_tool/remote/guards.py` (193 lines)
+
+### Classes
+
+#### `class EntryPlan` — What to run, where its config lives, and how to invoke it remotely.
+
+- `remote_script()`: The script path as seen from the remote project root.
+
+### Functions
+
 - **`plan_entry(root, entry, experiment, config)`**: Resolve a script path or an experiment folder into a run plan.
 - **`parse_dataset_args(value)`**: Parse ``train=synth@v1,valid=synth@v2`` into a role -> ref mapping.
 - **`config_dataset_refs(config)`**: Read the ``data.<role>`` dataset references of a resolved config.
 - **`resolve_versions(store, refs)`**: Resolve every dataset ref against the store, with a precise next command.
 - **`guard_datasets(root, versions, confirm, next_command)`**: Refuse to send client-facing data to Google unless the caller asserts otherwise.
+
+## `ml_tool.remote.bundle`
+
+Wheel building, SQLite snapshotting, and tar bundle assembly.
+
+*Source:* `src/ml_tool/remote/bundle.py` (271 lines)
+
+### Classes
+
+#### `class Bundle` — A built remote bundle, ready to be pushed.
+
+### Functions
+
 - **`tool_dir()`**: Return the source folder of ``ml_tool`` (the wheel must be built there).
 - **`build_wheel(out_dir)`**: Build the ``ml_tool`` wheel with ``uv build`` and return it.
 - **`build_requirements(root)`**: Merge the project and the wheel's own runtime dependencies, deduplicated.
 - **`snapshot_sqlite(source, target)`**: Copy a live SQLite store through the backup API (WAL included).
 - **`build_bundle(store, plan, versions, workspace)`**: Assemble the project payload, the datasets, the store and the wheel.
+
+## `ml_tool.remote.transfer`
+
+Idempotent run export/import between SQLite stores.
+
+*Source:* `src/ml_tool/remote/transfer.py` (442 lines)
+
+### Functions
+
 - **`export_run(store, run_ref, out)`**: Write one run as a portable bundle (row, metrics, refs, checkpoints, artifacts).
 - **`import_run(store, bundle)`**: Merge a run bundle into this store, idempotently, after verifying digests.
+
+## `ml_tool.remote.runner`
+
+Remote state tracking, job polling, execution orchestration, and CLI entrypoint.
+
+*Source:* `src/ml_tool/remote/runner.py` (648 lines)
+
+### Classes
+
+#### `class RunOptions` — Options of ``ml-cli colab run``.
+
+### Functions
+
 - **`write_state(root, payload)`**: Record a remote session so a detached run can be found again.
 - **`read_states(root)`**: Read every recorded remote session.
 - **`find_state(root, ref)`**: Find a remote session by session name, job name or imported run id.

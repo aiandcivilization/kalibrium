@@ -16,14 +16,16 @@ Snapshot of **41,674 lines** across `src/ml_tool/` and the new domain facade `sr
 - **Step 1 (done, zero breaking changes)**: introduced 8 coherent domain namespaces under `src/kalibrium/` (`data`, `features`, `nlp`, `training`, `uncertainty`, `eval`, `viz`, `ops`) + complete per-domain documentation under `docs/domains/`.
 - **Step 2 (next major version `0.5.0`)**: physically move `src/ml_tool/*.py` into the domain folders and keep `src/ml_tool/*.py` as thin deprecation re-export shims.
 
-### 2. Oversized files (> 1,500 lines — hard to maintain & review)
+### 2. Oversized files (> 1,500 lines) — **resolved**
 
-| File | Lines | Suggested cohesive split |
+All four monoliths were split into cohesive sub-packages while keeping thin backward-compatible re-export facades at their original `ml_tool.*` paths:
+
+| Legacy facade | Former lines | New sub-package |
 |---|---:|---|
-| `src/ml_tool/technique_hpo.py` | 2,899 | `hpo/{space.py, surrogate.py, kernels_numba.py, acquisition.py, optimizer.py}` |
-| `src/ml_tool/plots.py` | 2,425 | `viz/{classification.py, calibration.py, regression.py, comparison.py}` |
-| `src/ml_tool/remote_colab.py` | 2,026 | `remote/{cli_driver.py, packaging.py, sync.py, runner.py}` |
-| `src/ml_tool/plots_ml.py` | 1,686 | `viz/{imbalance.py, overfitting.py, probabilistic.py}` |
+| `src/ml_tool/technique_hpo.py` | 2,899 | `src/ml_tool/hpo/` (`_base`, `kernels_numba`, `space`, `math_utils`, `gp`, `optimizer`) |
+| `src/ml_tool/plots.py` | 2,425 | `src/ml_tool/viz_plots/` (`common`, `confusion`, `classification`, `calibration`, `comparison`) |
+| `src/ml_tool/remote_colab.py` | 2,026 | `src/ml_tool/remote/` (`errors`, `driver`, `guards`, `bundle`, `transfer`, `runner`) |
+| `src/ml_tool/plots_ml.py` | 1,686 | `src/ml_tool/viz_ml/` (`imbalance`, `overfitting`, `probabilistic`) |
 
 ### 3. Minor duplication & boundary cleanup candidates
 

@@ -3,7 +3,7 @@
 > Multi-label PyTorch losses, SOTA optimizers, classification/ordinal/regression heads, PEFT LoRA, HF Trainer helpers, Numba-accelerated HEBO HPO, early stopping, and GPU auto-detection.
 
 - **Namespace:** `kalibrium.training`
-- **Modules:** `8` · **Classes:** `15` · **Functions:** `93` · **Lines:** `8,194`
+- **Modules:** `13` · **Classes:** `15` · **Functions:** `93` · **Lines:** `8,259`
 
 ## Overview
 
@@ -14,7 +14,12 @@
 | `ml_tool.technique_optimizers` | 651 | 0 | 8 | PyTorch SOTA optimizer implementations and factories for ``ml-cli``. |
 | `ml_tool.technique_modules` | 632 | 0 | 20 | PyTorch classification, ordinal & regression heads, PEFT LoRA wrappers and regularisers. |
 | `ml_tool.technique_trainer` | 703 | 3 | 8 | Hugging Face Trainer integration helpers for :mod:`ml_tool.techniques`. |
-| `ml_tool.technique_hpo` | 2899 | 3 | 4 | Numba-accelerated, pure-NumPy HEBO hyperparameter optimisation for ``ml-cli``. |
+| `ml_tool.hpo._base` | 51 | 0 | 0 | Shared types, optional Numba/SciPy bindings, and constants for HPO. |
+| `ml_tool.hpo.kernels_numba` | 1304 | 0 | 0 | Numba-accelerated math, GP kernel, and NSGA-II MACE primitives. |
+| `ml_tool.hpo.space` | 87 | 2 | 0 | Hyperparameter specification and normalised search space. |
+| `ml_tool.hpo.math_utils` | 566 | 0 | 1 | Pure-NumPy GP kernels, input/output warping, and NSGA-II fallbacks. |
+| `ml_tool.hpo.gp` | 301 | 0 | 0 | Anisotropic ARD Matern-5/2 + linear kernel Gaussian Process surrogate. |
+| `ml_tool.hpo.optimizer` | 655 | 1 | 3 | HEBO optimizer, paired CRN LCB objective, and seed-grouped CV. |
 | `ml_tool.early_stopping` | 314 | 3 | 4 | Framework-free early stopping following Lightning's evaluation order. |
 | `ml_tool.acceleration` | 1111 | 5 | 8 | Modular GPU attention, kernel, quantization and torch.compile helpers. |
 
@@ -166,11 +171,23 @@ Hugging Face Trainer integration helpers for :mod:`ml_tool.techniques`.
 - **`make_technique_trainer_class(base_cls)`**: Return a concrete ``Trainer`` subclass combining eval & technique mixins.
 - **`build_technique_trainer(*, model, args, criterion, train_dataset, eval_dataset, data_collator, tokenizer, compu...)`**: Build a Hugging Face ``Trainer`` wired with ``ml_tool.techniques``.
 
-## `ml_tool.technique_hpo`
+## `ml_tool.hpo._base`
 
-Numba-accelerated, pure-NumPy HEBO hyperparameter optimisation for ``ml-cli``.
+Shared types, optional Numba/SciPy bindings, and constants for HPO.
 
-*Source:* `src/ml_tool/technique_hpo.py` (2899 lines)
+*Source:* `src/ml_tool/hpo/_base.py` (51 lines)
+
+## `ml_tool.hpo.kernels_numba`
+
+Numba-accelerated math, GP kernel, and NSGA-II MACE primitives.
+
+*Source:* `src/ml_tool/hpo/kernels_numba.py` (1304 lines)
+
+## `ml_tool.hpo.space`
+
+Hyperparameter specification and normalised search space.
+
+*Source:* `src/ml_tool/hpo/space.py` (87 lines)
 
 ### Classes
 
@@ -187,6 +204,30 @@ Numba-accelerated, pure-NumPy HEBO hyperparameter optimisation for ``ml-cli``.
 - `decode(u)`
 - `decode_batch(U)`
 
+## `ml_tool.hpo.math_utils`
+
+Pure-NumPy GP kernels, input/output warping, and NSGA-II fallbacks.
+
+*Source:* `src/ml_tool/hpo/math_utils.py` (566 lines)
+
+### Functions
+
+- **`rank_gaussian_warp(y, *, winsor_upper_quantile, blend_rank, rank_blend)`**: Winsorise upper outliers and apply magnitude-preserving power + light rank warping.
+
+## `ml_tool.hpo.gp`
+
+Anisotropic ARD Matern-5/2 + linear kernel Gaussian Process surrogate.
+
+*Source:* `src/ml_tool/hpo/gp.py` (301 lines)
+
+## `ml_tool.hpo.optimizer`
+
+HEBO optimizer, paired CRN LCB objective, and seed-grouped CV.
+
+*Source:* `src/ml_tool/hpo/optimizer.py` (655 lines)
+
+### Classes
+
 #### `class HEBOOptimizer` — Numba/NumPy HEBO for coupled continuous/log/int hyperparameter tuning.
 
 - `tell(configs, scores)`: Record observed evaluation scores (lower is better).
@@ -198,7 +239,6 @@ Numba-accelerated, pure-NumPy HEBO hyperparameter optimisation for ``ml-cli``.
 
 ### Functions
 
-- **`rank_gaussian_warp(y, *, winsor_upper_quantile, blend_rank, rank_blend)`**: Winsorise upper outliers and apply magnitude-preserving power + light rank warping.
 - **`paired_lcb_objective(scores, baseline_scores, *, kappa)`**: Compute paired Common Random Numbers (CRN) delta, SE, z-score, and LCB objective.
 - **`seed_grouped_cv(score_matrix, baseline_scores, *, n_folds, kappa)`**: Evaluate Out-Of-Fold seed CV over an ``(n_candidates, n_seeds)`` evaluation matrix.
 - **`build_hebo_optimizer(params, **kwargs)`**: Build a Numba/NumPy :class:`HEBOOptimizer` from :class:`HpoParam` or dict specs.

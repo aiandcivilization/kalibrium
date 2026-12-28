@@ -48,7 +48,12 @@ Multi-label PyTorch losses, SOTA optimizers, classification/ordinal/regression h
 - ml_tool.technique_optimizers: split_named_parameters, build_muon_optimizer, build_cautious_adamw_optimizer, build_c_optim_adamw_optimizer, build_ademamix_optimizer, build_schedule_free_adamw_optimizer, build_soap_optimizer, build_optimizer
 - ml_tool.technique_modules: apply_lora, detect_head, head_linear, build_msd_head, build_cosine_head, build_reg_linear_head, build_reg_mlp_head, build_coral_head, build_corn_head, build_hl_gauss_head
 - ml_tool.technique_trainer: BatchScheduleConfig, EvaluationBatchMixin, TechniqueLossMixin, scale_adam_beta2_for_batch_size, load_sequence_model, prepare_sequence_model, build_training_arguments, pool_last_hidden, schedule_free_callbacks, make_technique_trainer_class
-- ml_tool.technique_hpo: HpoParam, ParameterSpace, HEBOOptimizer, rank_gaussian_warp, paired_lcb_objective, seed_grouped_cv, build_hebo_optimizer
+- ml_tool.hpo._base: 
+- ml_tool.hpo.kernels_numba: 
+- ml_tool.hpo.space: HpoParam, ParameterSpace
+- ml_tool.hpo.math_utils: rank_gaussian_warp
+- ml_tool.hpo.gp: 
+- ml_tool.hpo.optimizer: HEBOOptimizer, paired_lcb_objective, seed_grouped_cv, build_hebo_optimizer
 - ml_tool.early_stopping: StopReason, StopDecision, EarlyStopping, early_stopping_from_config, catboost_early_stopping_params, lightgbm_early_stopping_params, xgboost_early_stopping_params
 - ml_tool.acceleration: AttentionBackendConfig, KernelAccelerationConfig, InferenceOptimizationConfig, BatchSizeEstimate, BatchSizeEstimator, hardware_capabilities, merge_lora_adapter, quantize_model, compile_model, apply_fp8_training
 
@@ -71,8 +76,14 @@ Classification, ordinal, regression, and probabilistic metrics, paired bootstrap
 ### Visualization (`docs/domains/viz.md`)
 Editorial matplotlib style engine, static study charts, imbalance/overfitting/probabilistic diagnostic plots, cascade charts, and galleries.
 - ml_tool.plot_style: register_fonts, font_report, active_font, tabular_family, numeric_properties, set_preset, get_preset, preset_size, size, figsize
-- ml_tool.plots: plot_headline, plot_confusion_matrix, plot_confusion_pair, plot_metric_by_period, plot_per_class_bars, plot_class_distribution, plot_reliability_diagram, plot_coverage_curve, plot_set_size_hist, plot_learning_curve
-- ml_tool.plots_ml: plot_confusion_triple, plot_imbalance, plot_class_weights, plot_overfitting, plot_cv_folds, plot_adversarial, plot_predicted_vs_actual, plot_residuals, plot_interval_coverage, plot_quantile_reliability
+- ml_tool.viz_plots.common: plot_headline
+- ml_tool.viz_plots.confusion: plot_confusion_matrix, plot_confusion_pair
+- ml_tool.viz_plots.classification: plot_metric_by_period, plot_per_class_bars, plot_class_distribution
+- ml_tool.viz_plots.calibration: plot_reliability_diagram, plot_coverage_curve, plot_set_size_hist
+- ml_tool.viz_plots.comparison: plot_learning_curve, plot_leaderboard, plot_stacked_share, plot_dataset_diff, plot_checkpoint_benchmark
+- ml_tool.viz_ml.imbalance: plot_confusion_triple, plot_imbalance, plot_class_weights
+- ml_tool.viz_ml.overfitting: plot_overfitting, plot_cv_folds, plot_adversarial
+- ml_tool.viz_ml.probabilistic: plot_predicted_vs_actual, plot_residuals, plot_interval_coverage, plot_quantile_reliability, plot_pit_histogram, plot_coverage_by_group, plot_pinball_by_quantile
 - ml_tool.plots_pipeline: plot_stage_breakdown, plot_error_attribution, plot_accuracy_by_group_and_stage, plot_stage_confusions, plot_counterfactual
 - ml_tool.plots_gallery: render, main
 - ml_tool.plots_ml_gallery: main
@@ -82,7 +93,12 @@ SQLite run tracking, Hugging Face Hub publishing policy, checkpoint release, Goo
 - ml_tool.tracking: RunHandle, Tracker
 - ml_tool.hub: HubUnavailableError, GuardRefusedError, HubError, token_status, has_hf_token_binding, token_setup, whoami, probe, push_dataset, push_checkpoint
 - ml_tool.checkpoint_publication: CheckpointPublicationError, CheckpointPublication
-- ml_tool.remote_colab: RemoteError, GuardRefusedError, EntryPlan, Bundle, RunOptions, colab_binary, token_path, auth_state, require_auth, usage
+- ml_tool.remote.errors: RemoteError, GuardRefusedError
+- ml_tool.remote.driver: colab_binary, token_path, auth_state, require_auth, usage, usage_safe, sessions, session_status, stop_session, stop_safe
+- ml_tool.remote.guards: EntryPlan, plan_entry, parse_dataset_args, config_dataset_refs, resolve_versions, guard_datasets
+- ml_tool.remote.bundle: Bundle, tool_dir, build_wheel, build_requirements, snapshot_sqlite, build_bundle
+- ml_tool.remote.transfer: export_run, import_run
+- ml_tool.remote.runner: RunOptions, write_state, read_states, find_state, latest_remote_run, wait_for_job, remote_run, render_datasets_arg, status, logs
 - ml_tool.scaffold: init_project
 
 ### CLI (`kalibrium` / `ml-cli`) (`docs/domains/cli.md`)
