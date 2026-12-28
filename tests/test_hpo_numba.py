@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import numpy as np
 
-from ml_tool.hpo import HEBOOptimizer, HpoParam, ParameterSpace
-from ml_tool.hpo._base import HAS_NUMBA
-from ml_tool.hpo.gp import _Matern52GP
+from kalibrium.hpo import HEBOOptimizer, HpoParam, ParameterSpace
+from kalibrium.hpo._base import HAS_NUMBA
+from kalibrium.hpo.gp import _Matern52GP
 
 
 def _gbdt_space() -> ParameterSpace:

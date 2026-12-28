@@ -1,0 +1,26 @@
+# Experiment config for {{project_name}}.
+#
+# `extends` keeps the shared settings in configs/base.yaml and overrides only
+# what this experiment changes. `kalibrium config add experiments/01_baseline/config.yaml`
+# deep-merges the chain before snapshotting, so the stored version is
+# self-contained and reproducible.
+
+extends: ../../configs/base.yaml
+
+project:
+  name: {{project_name}}
+  task: {{task}}
+
+experiment:
+  name: 01_baseline
+  hypothesis: "Baseline model on the current dataset versions."
+  primary_metric: f1_macro
+  mode: max
+
+model:
+  family: sklearn
+  params:
+    strategy: prior
+
+training:
+  epochs: 1

@@ -13,107 +13,113 @@
 ## Domains
 ### Data & Splits (`docs/domains/data.md`)
 Datasets, YAML configs, purged chronological splits, hashing, SQLite store, and ontology.
-- ml_tool.dataset: Fold, Dataset, keep_groups_together_across
-- ml_tool.datasets: read_table, profile, add_version, load, checkout, diff
-- ml_tool.configs: load_yaml, loads_yaml, dump_yaml, deep_merge, apply_overrides, resolve_inheritance, load_layers, flatten, add, resolve_config
-- ml_tool.splits: SplitError, SplitPlan, ExplicitSplitter, RandomSplitter, TemporalSplitter, PurgedTimeSeriesSplitter, WalkForwardSplitter, KFoldSplitter, MultilabelStratifiedKFoldSplitter, PanelTimeSeriesSplitter
-- ml_tool.leakage_audit: LeakageFinding, LeakageReport, LeakageAuditor
-- ml_tool.hashing: file_sha256, text_sha256, schema_json, row_hashes, dataset_digest
-- ml_tool.store: ProjectNotFound, Store, now_iso, find_root
-- ml_tool.ontology: RunStatus, RunKind, DatasetRole, ColumnSchema, Dataset, DatasetVersion, ConfigVersion, MetricValue, Checkpoint, Run
-- ml_tool.layout: safe_name, experiment_dir, ensure_experiment, results_dir, checkpoints_dir, graphs_dir, exports_dir, experiment_of
-- ml_tool.migrate: parse_graph_map, migrate_layout, metadata_count
+- kalibrium.dataset: Fold, Dataset, keep_groups_together_across
+- kalibrium.datasets: read_table, profile, add_version, load, checkout, diff
+- kalibrium.configs: load_yaml, loads_yaml, dump_yaml, deep_merge, apply_overrides, resolve_inheritance, load_layers, flatten, add, resolve_config
+- kalibrium.splits: SplitError, SplitPlan, ExplicitSplitter, RandomSplitter, TemporalSplitter, PurgedTimeSeriesSplitter, WalkForwardSplitter, KFoldSplitter, MultilabelStratifiedKFoldSplitter, PanelTimeSeriesSplitter
+- kalibrium.leakage_audit: LeakageFinding, LeakageReport, LeakageAuditor
+- kalibrium.hashing: file_sha256, text_sha256, schema_json, row_hashes, dataset_digest
+- kalibrium.store: ProjectNotFound, Store, now_iso, find_root
+- kalibrium.ontology: RunStatus, RunKind, DatasetRole, ColumnSchema, Dataset, DatasetVersion, ConfigVersion, MetricValue, Checkpoint, Run
+- kalibrium.layout: safe_name, experiment_dir, ensure_experiment, results_dir, checkpoints_dir, graphs_dir, exports_dir, experiment_of
+- kalibrium.migrate: parse_graph_map, migrate_layout, metadata_count
 
 ### Features & Time Series (`docs/domains/features.md`)
-Feature selection (Chatterjee xi, mRMR, grouped permutation, SAGE, PCMCI), time-series engineering, regularization, and class imbalance.
-- ml_tool.feature_selection: 
-- ml_tool.feature_selection.schemas: FeatureCluster, RedundancyReport, SelectionResult, ImportanceRow, CausalLink, FeatureAuditReport
-- ml_tool.feature_selection.redundancy: RedundancyPruner, chatterjee_backend, chatterjee_xi, redundancy_matrix
-- ml_tool.feature_selection.mrmr: MRMRSelector
-- ml_tool.feature_selection.importance: GroupedPermutationImportance, SageImportanceAdapter
-- ml_tool.feature_selection.causal: TigramiteCausalSelector
-- ml_tool.feature_selection.io: load_sample_matrix
-- ml_tool.feature_selection.pipeline: FeatureAuditPipeline
-- ml_tool.timeseries: TimeSeriesFeatureSpec, audit_feature_leakage, add_time_series_features
-- ml_tool.regularization: PresetDict, catboost_regularization_preset, overfitting_report, catboost_curves, cross_validate, learning_curve_data, adversarial_validation, leakage_scan
-- ml_tool.imbalance: ClassProfile, ImbalanceReport, Recommendation, diagnose_imbalance, severity_from_ratio, effective_number, recommend_strategy, compute_class_weights, sample_weights, random_oversample
+Feature selection (Chatterjee xi, mRMR, grouped permutation, SAGE, PCMCI), leak-free transforms (standard, robust, log1p, arcsinh, causal, Johnson SU), time-series engineering, regularization, and class imbalance.
+- kalibrium.transforms: 
+- kalibrium.transforms._base: MatrixEnvelope, BaseScaler, transform_backend, to_matrix, from_matrix, safe_scale, check_fitted
+- kalibrium.transforms.standard: StandardScaler, RobustScaler, MinMaxScaler
+- kalibrium.transforms.nonlinear: Log1pScaler, SignedLog1pScaler, ArcsinhScaler, PowerScaler
+- kalibrium.transforms.causal: CausalNormState, CausalWindowNormalizer
+- kalibrium.transforms.johnson: JohnsonSUScaler, fit_jsu_shape_slifker_shapiro
+- kalibrium.transforms.pipeline: TransformPipeline
+- kalibrium.feature_selection: 
+- kalibrium.feature_selection.schemas: FeatureCluster, RedundancyReport, SelectionResult, ImportanceRow, CausalLink, FeatureAuditReport
+- kalibrium.feature_selection.redundancy: RedundancyPruner, chatterjee_backend, chatterjee_xi, redundancy_matrix
+- kalibrium.feature_selection.mrmr: MRMRSelector
+- kalibrium.feature_selection.importance: GroupedPermutationImportance, SageImportanceAdapter
+- kalibrium.feature_selection.causal: TigramiteCausalSelector
+- kalibrium.feature_selection.io: load_sample_matrix
+- kalibrium.feature_selection.pipeline: FeatureAuditPipeline
+- kalibrium.timeseries: TimeSeriesFeatureSpec, audit_feature_leakage, add_time_series_features
+- kalibrium.regularization: PresetDict, catboost_regularization_preset, overfitting_report, catboost_curves, cross_validate, learning_curve_data, adversarial_validation, leakage_scan
+- kalibrium.imbalance: ClassProfile, ImbalanceReport, Recommendation, diagnose_imbalance, severity_from_ratio, effective_number, recommend_strategy, compute_class_weights, sample_weights, random_oversample
 
 ### NLP & Serving (`docs/domains/nlp.md`)
 Text and multi-label NLP primitives, label hierarchies, and trained encoder inference.
-- ml_tool.nlp: LabelSchema, TextCleaner, TextDataset, EmbeddingSpec, MultiLabelReport, multilabel_metrics
-- ml_tool.serving: EncoderClassifier, load_thresholds
+- kalibrium.serving: EncoderClassifier, load_thresholds
 
 ### Training, Losses & HPO (`docs/domains/training.md`)
 Multi-label PyTorch losses, SOTA optimizers, classification/ordinal/regression heads, PEFT LoRA, HF Trainer helpers, Numba-accelerated HEBO HPO, early stopping, and GPU auto-detection.
-- ml_tool.techniques: Technique, get, list_techniques, describe, lora_settings, build_loss, build_hybrid_loss, build_regularizer, rdrop_kl_loss, apply_lora
-- ml_tool.technique_losses: build_asl_loss, build_adaptive_asl_loss, build_zlpr_loss, build_focal_loss, build_db_loss, build_msc_loss, build_hybrid_msc_loss, build_coral_loss, build_corn_loss, build_hl_gauss_loss
-- ml_tool.technique_optimizers: split_named_parameters, build_muon_optimizer, build_cautious_adamw_optimizer, build_c_optim_adamw_optimizer, build_ademamix_optimizer, build_schedule_free_adamw_optimizer, build_soap_optimizer, build_optimizer
-- ml_tool.technique_modules: apply_lora, detect_head, head_linear, build_msd_head, build_cosine_head, build_reg_linear_head, build_reg_mlp_head, build_coral_head, build_corn_head, build_hl_gauss_head
-- ml_tool.technique_trainer: BatchScheduleConfig, EvaluationBatchMixin, TechniqueLossMixin, scale_adam_beta2_for_batch_size, load_sequence_model, prepare_sequence_model, build_training_arguments, pool_last_hidden, schedule_free_callbacks, make_technique_trainer_class
-- ml_tool.hpo._base: 
-- ml_tool.hpo.kernels_numba: 
-- ml_tool.hpo.space: HpoParam, ParameterSpace
-- ml_tool.hpo.math_utils: rank_gaussian_warp
-- ml_tool.hpo.gp: 
-- ml_tool.hpo.optimizer: HEBOOptimizer, paired_lcb_objective, seed_grouped_cv, build_hebo_optimizer
-- ml_tool.early_stopping: StopReason, StopDecision, EarlyStopping, early_stopping_from_config, catboost_early_stopping_params, lightgbm_early_stopping_params, xgboost_early_stopping_params
-- ml_tool.acceleration: AttentionBackendConfig, KernelAccelerationConfig, InferenceOptimizationConfig, BatchSizeEstimate, BatchSizeEstimator, hardware_capabilities, merge_lora_adapter, quantize_model, compile_model, apply_fp8_training
+- kalibrium.techniques: Technique, get, list_techniques, describe, lora_settings, build_loss, build_hybrid_loss, build_regularizer, rdrop_kl_loss, apply_lora
+- kalibrium.technique_losses: build_asl_loss, build_adaptive_asl_loss, build_zlpr_loss, build_focal_loss, build_db_loss, build_msc_loss, build_hybrid_msc_loss, build_coral_loss, build_corn_loss, build_hl_gauss_loss
+- kalibrium.technique_optimizers: split_named_parameters, build_muon_optimizer, build_cautious_adamw_optimizer, build_c_optim_adamw_optimizer, build_ademamix_optimizer, build_schedule_free_adamw_optimizer, build_soap_optimizer, build_optimizer
+- kalibrium.technique_modules: apply_lora, detect_head, head_linear, build_msd_head, build_cosine_head, build_reg_linear_head, build_reg_mlp_head, build_coral_head, build_corn_head, build_hl_gauss_head
+- kalibrium.technique_trainer: BatchScheduleConfig, EvaluationBatchMixin, TechniqueLossMixin, scale_adam_beta2_for_batch_size, load_sequence_model, prepare_sequence_model, build_training_arguments, pool_last_hidden, schedule_free_callbacks, make_technique_trainer_class
+- kalibrium.hpo._base: 
+- kalibrium.hpo.kernels_numba: 
+- kalibrium.hpo.space: HpoParam, ParameterSpace
+- kalibrium.hpo.math_utils: rank_gaussian_warp
+- kalibrium.hpo.gp: 
+- kalibrium.hpo.optimizer: HEBOOptimizer, paired_lcb_objective, seed_grouped_cv, build_hebo_optimizer
+- kalibrium.early_stopping: StopReason, StopDecision, EarlyStopping, early_stopping_from_config, catboost_early_stopping_params, lightgbm_early_stopping_params, xgboost_early_stopping_params
+- kalibrium.acceleration: AttentionBackendConfig, KernelAccelerationConfig, InferenceOptimizationConfig, BatchSizeEstimate, BatchSizeEstimator, hardware_capabilities, merge_lora_adapter, quantize_model, compile_model, apply_fp8_training
 
 ### Calibration & Conformal (`docs/domains/uncertainty.md`)
 Probability calibration (temperature, Platt, isotonic), split & CQR conformal prediction, quantile regression averaging (QRA), thresholds, and post-processing pipelines.
-- ml_tool.calibration: BaseCalibrator, TemperatureScaler, OrdinalTemperatureScaler, IsotonicRegressionCalibrator, PlattScaler, IsotonicCalibrator, BetaCalibrator, VennAbersCalibrator, QuantileIsotonicCalibrator, expected_calibration_error
-- ml_tool.conformal: SplitConformalClassifier, RPSOrdinalConformal, SplitConformalRegressor, ConformalizedQuantileRegressor, ConformalPIDRegressor, WeightedConformalRegressor, EnsembleConformalQuantileRegressor, conformal_quantile, rps_scores, weighted_conformal_quantile
-- ml_tool.probabilistic: QuantileRegressionAveraging, catboost_quantile_params, lightgbm_quantile_params, xgboost_quantile_params, fix_quantile_crossing, crps_from_quantiles, pinball_by_quantile, interval_score, pit_values, quantile_reliability
-- ml_tool.thresholds: ThresholdOptimizer, predict_with_thresholds, threshold_vector, optimize_class_thresholds
-- ml_tool.multilabel_thresholds: MultilabelPlattCalibrator, MultilabelThresholdOptimizer, tune_multilabel_thresholds, apply_label_hierarchy
-- ml_tool.postprocess: PostProcessingPipeline
+- kalibrium.calibration: BaseCalibrator, TemperatureScaler, OrdinalTemperatureScaler, IsotonicRegressionCalibrator, PlattScaler, IsotonicCalibrator, BetaCalibrator, VennAbersCalibrator, QuantileIsotonicCalibrator, expected_calibration_error
+- kalibrium.conformal: SplitConformalClassifier, RPSOrdinalConformal, SplitConformalRegressor, ConformalizedQuantileRegressor, ConformalPIDRegressor, WeightedConformalRegressor, EnsembleConformalQuantileRegressor, conformal_quantile, rps_scores, weighted_conformal_quantile
+- kalibrium.probabilistic: QuantileRegressionAveraging, catboost_quantile_params, lightgbm_quantile_params, xgboost_quantile_params, fix_quantile_crossing, crps_from_quantiles, pinball_by_quantile, interval_score, pit_values, quantile_reliability
+- kalibrium.thresholds: ThresholdOptimizer, predict_with_thresholds, threshold_vector, optimize_class_thresholds
+- kalibrium.multilabel_thresholds: MultilabelPlattCalibrator, MultilabelThresholdOptimizer, tune_multilabel_thresholds, apply_label_hierarchy
+- kalibrium.postprocess: PostProcessingPipeline
 
 ### Evaluation & Metrics (`docs/domains/eval.md`)
 Classification, ordinal, regression, and probabilistic metrics, paired bootstrap confidence intervals, and multi-stage cascade benchmarking.
-- ml_tool.evaluation: toon_text, evaluate_split, split_metrics_frame, build_run_toon
-- ml_tool.metrics: classification_metrics, per_class_metrics, confusion, probabilistic_metrics, regression_metrics, pinball_loss, winkler_score, bootstrap_ci, group_bootstrap_ci, wilson_interval
-- ml_tool.bootstrap_stats: confusion_from_split, metrics_from_confusion, bootstrap_ci
-- ml_tool.significance: ComparisonResult, MultipleTestResult, PairedSignificanceTester, MultipleTestingAdjuster
-- ml_tool.pipeline_benchmark: StageOutput, Stage, FunctionStage, CascadePipeline, GlobalStats, StageStats, PipelineReport, PipelineBenchmark, from_predictions
+- kalibrium.evaluation: toon_text, evaluate_split, split_metrics_frame, build_run_toon
+- kalibrium.metrics: classification_metrics, per_class_metrics, confusion, probabilistic_metrics, regression_metrics, pinball_loss, winkler_score, bootstrap_ci, group_bootstrap_ci, wilson_interval
+- kalibrium.bootstrap_stats: confusion_from_split, metrics_from_confusion, bootstrap_ci
+- kalibrium.significance: ComparisonResult, MultipleTestResult, PairedSignificanceTester, MultipleTestingAdjuster
+- kalibrium.pipeline_benchmark: StageOutput, Stage, FunctionStage, CascadePipeline, GlobalStats, StageStats, PipelineReport, PipelineBenchmark, from_predictions
 
 ### Visualization (`docs/domains/viz.md`)
 Editorial matplotlib style engine, static study charts, imbalance/overfitting/probabilistic diagnostic plots, cascade charts, and galleries.
-- ml_tool.plot_style: register_fonts, font_report, active_font, tabular_family, numeric_properties, set_preset, get_preset, preset_size, size, figsize
-- ml_tool.viz_plots.common: plot_headline
-- ml_tool.viz_plots.confusion: plot_confusion_matrix, plot_confusion_pair
-- ml_tool.viz_plots.classification: plot_metric_by_period, plot_per_class_bars, plot_class_distribution
-- ml_tool.viz_plots.calibration: plot_reliability_diagram, plot_coverage_curve, plot_set_size_hist
-- ml_tool.viz_plots.comparison: plot_learning_curve, plot_leaderboard, plot_stacked_share, plot_dataset_diff, plot_checkpoint_benchmark
-- ml_tool.viz_ml.imbalance: plot_confusion_triple, plot_imbalance, plot_class_weights
-- ml_tool.viz_ml.overfitting: plot_overfitting, plot_cv_folds, plot_adversarial
-- ml_tool.viz_ml.probabilistic: plot_predicted_vs_actual, plot_residuals, plot_interval_coverage, plot_quantile_reliability, plot_pit_histogram, plot_coverage_by_group, plot_pinball_by_quantile
-- ml_tool.plots_pipeline: plot_stage_breakdown, plot_error_attribution, plot_accuracy_by_group_and_stage, plot_stage_confusions, plot_counterfactual
-- ml_tool.plots_gallery: render, main
-- ml_tool.plots_ml_gallery: main
+- kalibrium.plot_style: register_fonts, font_report, active_font, tabular_family, numeric_properties, set_preset, get_preset, preset_size, size, figsize
+- kalibrium.viz_plots.common: plot_headline
+- kalibrium.viz_plots.confusion: plot_confusion_matrix, plot_confusion_pair
+- kalibrium.viz_plots.classification: plot_metric_by_period, plot_per_class_bars, plot_class_distribution
+- kalibrium.viz_plots.calibration: plot_reliability_diagram, plot_coverage_curve, plot_set_size_hist
+- kalibrium.viz_plots.comparison: plot_learning_curve, plot_leaderboard, plot_stacked_share, plot_dataset_diff, plot_checkpoint_benchmark
+- kalibrium.viz_ml.imbalance: plot_confusion_triple, plot_imbalance, plot_class_weights
+- kalibrium.viz_ml.overfitting: plot_overfitting, plot_cv_folds, plot_adversarial
+- kalibrium.viz_ml.probabilistic: plot_predicted_vs_actual, plot_residuals, plot_interval_coverage, plot_quantile_reliability, plot_pit_histogram, plot_coverage_by_group, plot_pinball_by_quantile
+- kalibrium.plots_pipeline: plot_stage_breakdown, plot_error_attribution, plot_accuracy_by_group_and_stage, plot_stage_confusions, plot_counterfactual
+- kalibrium.plots_gallery: render, main
+- kalibrium.plots_ml_gallery: main
 
 ### Tracking, Hub & Remote (`docs/domains/ops.md`)
 SQLite run tracking, Hugging Face Hub publishing policy, checkpoint release, Google Colab runner, and project scaffolding.
-- ml_tool.tracking: RunHandle, Tracker
-- ml_tool.hub: HubUnavailableError, GuardRefusedError, HubError, token_status, has_hf_token_binding, token_setup, whoami, probe, push_dataset, push_checkpoint
-- ml_tool.checkpoint_publication: CheckpointPublicationError, CheckpointPublication
-- ml_tool.remote.errors: RemoteError, GuardRefusedError
-- ml_tool.remote.driver: colab_binary, token_path, auth_state, require_auth, usage, usage_safe, sessions, session_status, stop_session, stop_safe
-- ml_tool.remote.guards: EntryPlan, plan_entry, parse_dataset_args, config_dataset_refs, resolve_versions, guard_datasets
-- ml_tool.remote.bundle: Bundle, tool_dir, build_wheel, build_requirements, snapshot_sqlite, build_bundle
-- ml_tool.remote.transfer: export_run, import_run
-- ml_tool.remote.runner: RunOptions, write_state, read_states, find_state, latest_remote_run, wait_for_job, remote_run, render_datasets_arg, status, logs
-- ml_tool.scaffold: init_project
+- kalibrium.tracking: RunHandle, Tracker
+- kalibrium.hub: HubUnavailableError, GuardRefusedError, HubError, token_status, has_hf_token_binding, token_setup, whoami, probe, push_dataset, push_checkpoint
+- kalibrium.checkpoint_publication: CheckpointPublicationError, CheckpointPublication
+- kalibrium.remote.errors: RemoteError, GuardRefusedError
+- kalibrium.remote.driver: colab_binary, token_path, auth_state, require_auth, usage, usage_safe, sessions, session_status, stop_session, stop_safe
+- kalibrium.remote.guards: EntryPlan, plan_entry, parse_dataset_args, config_dataset_refs, resolve_versions, guard_datasets
+- kalibrium.remote.bundle: Bundle, tool_dir, build_wheel, build_requirements, snapshot_sqlite, build_bundle
+- kalibrium.remote.transfer: export_run, import_run
+- kalibrium.remote.runner: RunOptions, write_state, read_states, find_state, latest_remote_run, wait_for_job, remote_run, render_datasets_arg, status, logs
+- kalibrium.scaffold: init_project
 
-### CLI (`kalibrium` / `ml-cli`) (`docs/domains/cli.md`)
+### CLI (`kalibrium` / `kalibrium`) (`docs/domains/cli.md`)
 Typer command slices and TOON output helpers.
-- ml_tool.cli: main
-- ml_tool.commands.data_config: data_add, data_list, data_log, data_show, data_diff, data_checkout, config_add, config_list, config_show, config_diff
-- ml_tool.commands.eval_metrics: metrics_compute, metrics_compare, calibrate_report, calibrate_quantile, conformal_report
-- ml_tool.commands.hub_cmd: hub_whoami, hub_probe, hub_push_dataset, hub_push_ckpt, hub_pull_dataset, hub_pull_ckpt, hub_list, hub_tags
-- ml_tool.commands.plots: register_plot_command
-- ml_tool.commands.plot_renderers: 
-- ml_tool.commands.reports: imbalance_report, proba_report, technique_list, technique_probe, technique_batch_size, technique_params, technique_show, register_report_root
-- ml_tool.commands.runs: run_log, run_list, run_show, run_compare, run_report, run_export, run_import, ckpt_list, ckpt_show, ckpt_alias
-- ml_tool.commands.shared: CliError
-- ml_tool.commands.study: experiment_new, experiment_list, experiment_show, split_show, split_folds, split_make, split_walk_forward, split_audit, migrate_layout_command, register_study_root
+- kalibrium.cli: main
+- kalibrium.commands.data_config: data_add, data_list, data_log, data_show, data_diff, data_checkout, config_add, config_list, config_show, config_diff
+- kalibrium.commands.eval_metrics: metrics_compute, metrics_compare, calibrate_report, calibrate_quantile, conformal_report
+- kalibrium.commands.hub_cmd: hub_whoami, hub_probe, hub_push_dataset, hub_push_ckpt, hub_pull_dataset, hub_pull_ckpt, hub_list, hub_tags
+- kalibrium.commands.plots: register_plot_command
+- kalibrium.commands.plot_renderers: 
+- kalibrium.commands.reports: imbalance_report, proba_report, technique_list, technique_probe, technique_batch_size, technique_params, technique_show, register_report_root
+- kalibrium.commands.runs: run_log, run_list, run_show, run_compare, run_report, run_export, run_import, ckpt_list, ckpt_show, ckpt_alias
+- kalibrium.commands.shared: CliError
+- kalibrium.commands.study: experiment_new, experiment_list, experiment_show, split_show, split_folds, split_make, split_walk_forward, split_audit, migrate_layout_command, register_study_root
 

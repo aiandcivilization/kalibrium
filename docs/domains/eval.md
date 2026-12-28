@@ -3,23 +3,23 @@
 > Classification, ordinal, regression, and probabilistic metrics, paired bootstrap confidence intervals, and multi-stage cascade benchmarking.
 
 - **Namespace:** `kalibrium.eval`
-- **Modules:** `5` · **Classes:** `12` · **Functions:** `20` · **Lines:** `3,518`
+- **Modules:** `5` · **Classes:** `12` · **Functions:** `20` · **Lines:** `3,521`
 
 ## Overview
 
 | Module | Lines | Classes | Functions | Summary |
 |---|---:|---:|---:|---|
-| `ml_tool.evaluation` | 534 | 0 | 4 | Per-split evaluation: metrics, confusion, calibration and the split folder. |
-| `ml_tool.metrics` | 835 | 0 | 12 | Classification, ordinal, probabilistic, regression and grouped metrics. |
-| `ml_tool.bootstrap_stats` | 151 | 0 | 3 | Bootstrap confidence intervals for classification metrics. |
-| `ml_tool.significance` | 639 | 4 | 0 | Statistical significance testing and multiple-testing correction. |
-| `ml_tool.pipeline_benchmark` | 1359 | 8 | 1 | Benchmark a multi-stage cascade instead of a single model. |
+| `kalibrium.evaluation` | 534 | 0 | 4 | Per-split evaluation: metrics, confusion, calibration and the split folder. |
+| `kalibrium.metrics` | 835 | 0 | 12 | Classification, ordinal, probabilistic, regression and grouped metrics. |
+| `kalibrium.bootstrap_stats` | 151 | 0 | 3 | Bootstrap confidence intervals for classification metrics. |
+| `kalibrium.significance` | 642 | 4 | 0 | Statistical significance testing and multiple-testing correction. |
+| `kalibrium.pipeline_benchmark` | 1359 | 8 | 1 | Benchmark a multi-stage cascade instead of a single model. |
 
-## `ml_tool.evaluation`
+## `kalibrium.evaluation`
 
 Per-split evaluation: metrics, confusion, calibration and the split folder.
 
-*Source:* `src/ml_tool/evaluation.py` (534 lines)
+*Source:* `src/kalibrium/evaluation.py` (534 lines)
 
 ### Functions
 
@@ -28,11 +28,11 @@ Per-split evaluation: metrics, confusion, calibration and the split folder.
 - **`split_metrics_frame(summary)`**: Flatten one :func:`evaluate_split` result into a metric table row.
 - **`build_run_toon(store, run_ref)`**: Rebuild ``toon/run.toon`` for a run that predates the TOON reports.
 
-## `ml_tool.metrics`
+## `kalibrium.metrics`
 
 Classification, ordinal, probabilistic, regression and grouped metrics.
 
-*Source:* `src/ml_tool/metrics.py` (835 lines)
+*Source:* `src/kalibrium/metrics.py` (835 lines)
 
 ### Functions
 
@@ -49,11 +49,11 @@ Classification, ordinal, probabilistic, regression and grouped metrics.
 - **`metrics_by_group(df, group_col, y_true_col, y_pred_col, labels, ci)`**: Per-group classification report with Wilson confidence intervals.
 - **`to_metric_values(metrics, split, group, step)`**: Convert a metrics dict to :class:`MetricValue` rows ready for the store.
 
-## `ml_tool.bootstrap_stats`
+## `kalibrium.bootstrap_stats`
 
 Bootstrap confidence intervals for classification metrics.
 
-*Source:* `src/ml_tool/bootstrap_stats.py` (151 lines)
+*Source:* `src/kalibrium/bootstrap_stats.py` (151 lines)
 
 ### Functions
 
@@ -61,11 +61,11 @@ Bootstrap confidence intervals for classification metrics.
 - **`metrics_from_confusion(matrix, labels)`**: Hard-label metrics from a confusion matrix.
 - **`bootstrap_ci(matrix, labels, metric, *, n_boot, level, seed)`**: Return a percentile bootstrap interval for one confusion-based metric.
 
-## `ml_tool.significance`
+## `kalibrium.significance`
 
 Statistical significance testing and multiple-testing correction.
 
-*Source:* `src/ml_tool/significance.py` (639 lines)
+*Source:* `src/kalibrium/significance.py` (642 lines)
 
 ### Classes
 
@@ -91,11 +91,11 @@ Statistical significance testing and multiple-testing correction.
 - `adjust_p_values(p_values)`: Return adjusted p-values in the original input order.
 - `adjust(comparisons)`: Apply multiple-testing correction to a sequence of comparison results.
 
-## `ml_tool.pipeline_benchmark`
+## `kalibrium.pipeline_benchmark`
 
 Benchmark a multi-stage cascade instead of a single model.
 
-*Source:* `src/ml_tool/pipeline_benchmark.py` (1359 lines)
+*Source:* `src/kalibrium/pipeline_benchmark.py` (1359 lines)
 
 ### Classes
 

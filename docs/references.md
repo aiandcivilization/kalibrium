@@ -1,6 +1,6 @@
 # References & Papers
 
-Complete catalog of the **36 verified arXiv preprints** and **classic peer-reviewed methods** implemented or referenced in **Kalibrium**. Every arXiv ID below was verified directly against the official arXiv Atom API (`export.arxiv.org`).
+Complete catalog of the **40 verified arXiv preprints** and **classic peer-reviewed methods** implemented or referenced in **Kalibrium**. Every arXiv ID below was verified directly against the official arXiv Atom API (`export.arxiv.org`).
 
 ---
 
@@ -52,12 +52,16 @@ Complete catalog of the **36 verified arXiv preprints** and **classic peer-revie
 | [2606.24959](https://arxiv.org/abs/2606.24959) | Stefan Haas et al. (2026) | *Reliable Conformal Prediction for Ordinal Classification Using the Ranked Probability Score* | `conformal`, `technique_losses`, `techniques` |
 | [2609.26468](https://arxiv.org/abs/2609.26468) | Sophie Henning et al. (2026) | *How to Estimate Whether You Have Found Several Needles in a Haystack: Measuring Calibration in Multi-Label Text Classification* | `multilabel_thresholds`, `techniques` |
 
-## Feature Selection & Causal Discovery
+## Normalization, Transforms & Feature Selection
 
 | arXiv ID | Authors & Year | Paper | Module(s) |
 |---|---|---|---|
 | [2004.00668](https://arxiv.org/abs/2004.00668) | Ian Covert et al. (2020) | *Understanding Global Feature Contributions With Additive Importance Measures* (SAGE) | `feature_selection.importance` |
 | [2511.20508](https://arxiv.org/abs/2511.20508) | Elise Zhang et al. (2025) | *Causal Feature Selection for Weather-Driven Residential Load Forecasting* | `feature_selection.causal` |
+| [2603.11869](https://arxiv.org/abs/2603.11869) | Gaspard Berthelier et al. (2026) | *On the Role of Reversible Instance Normalization* | `transforms.standard`, `transforms.causal` |
+| [2605.10823](https://arxiv.org/abs/2605.10823) | Shun Zhang & Yuyang Xiao (2026) | *NoRIN: Backbone-Adaptive Reversible Normalization for Time-Series Forecasting* (Johnson $S_U$) | `transforms.johnson` |
+| [2606.09954](https://arxiv.org/abs/2606.09954) | Samy-Melwan Vilhes et al. (2026) | *Does Normalization Choice Matter for Causal Large Time-Series Models?* (`Causal+sinh^-1`, `Prefix@k`) | `transforms.causal` |
+| [2610.01465](https://arxiv.org/abs/2610.01465) | Aitor Ciarreta et al. (2026) | *A distributional modelling approach with application to electricity price forecasting* (JSU, SHASH) | `transforms.johnson`, `transforms.nonlinear` |
 
 ## HPO, PEFT & GPU Kernels
 
@@ -94,4 +98,4 @@ Complete catalog of the **36 verified arXiv preprints** and **classic peer-revie
 ## Citation Integrity Note
 
 > [!NOTE]
-> During automated verification against `export.arxiv.org`, one docstring reference in `src/ml_tool/technique_trainer.py` (`arXiv:2509.11579`, commented next to "hybrid MSC") resolved to an unrelated paper (*Group Survival Probability under Contagion in Microlending*). It is intentionally excluded from the verified table above pending manual replacement with the intended paper ID.
+> During automated verification against `export.arxiv.org`, one docstring reference in `src/kalibrium/technique_trainer.py` (`arXiv:2509.11579`, commented next to "hybrid MSC") resolved to an unrelated paper (*Group Survival Probability under Contagion in Microlending*). It is intentionally excluded from the verified table above pending manual replacement with the intended paper ID.

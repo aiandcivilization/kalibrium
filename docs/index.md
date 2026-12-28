@@ -20,7 +20,7 @@ uv add "kalibrium @ git+https://github.com/aiandcivilization/kalibrium.git"
 | **[Evaluation & Metrics](domains/eval.md)** | `kalibrium.eval` | Classification/ordinal/regression/probabilistic metrics, paired bootstrap SE, cascade benchmarks |
 | **[Visualization](domains/viz.md)** | `kalibrium.viz` | Editorial matplotlib style engine, diagnostic plots & galleries |
 | **[Tracking, Hub & Remote](domains/ops.md)** | `kalibrium.ops` | Run tracking, Hugging Face Hub publishing policy, Colab runner, scaffolding |
-| **[CLI (`kalibrium` / `ml-cli`)](domains/cli.md)** | `kalibrium` / `ml-cli` | Typer CLI slices (TOON output) |
+| **[CLI (`kalibrium` / `kalibrium`)](domains/cli.md)** | `kalibrium` / `kalibrium` | Typer CLI slices (TOON output) |
 
 ## Key guides
 

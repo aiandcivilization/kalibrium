@@ -42,8 +42,8 @@ flowchart LR
 
 | Path | Responsibility |
 |---|---|
-| `src/kalibrium/` | **8 clean domain namespaces** (`data`, `features`, `nlp`, `training`, `uncertainty`, `eval`, `viz`, `ops`), backward-compatible with `ml_tool` |
-| `src/ml_tool/` | Core implementation modules (50+ modules across 41k+ lines — see [Architecture Audit](docs/architecture-audit.md)) |
+| `src/kalibrium/` | **8 clean domain namespaces** (`data`, `features`, `nlp`, `training`, `uncertainty`, `eval`, `viz`, `ops`), backward-compatible with `kalibrium` |
+| `src/kalibrium/` | Core implementation modules (50+ modules across 41k+ lines — see [Architecture Audit](docs/architecture-audit.md)) |
 | `scripts/generate_docs.py` | AST generator producing 9 per-domain pages under `docs/domains/`, `docs/api-reference.md`, and `llms.txt` |
 | `mkdocs.yml` · `.github/workflows/docs.yml` | MkDocs Material site deployed automatically to GitHub Pages |
 
@@ -58,7 +58,7 @@ Core install stays lightweight (`numpy`, `polars`, `pyarrow`, `pydantic`, `pyyam
 uv add "kalibrium @ git+https://github.com/aiandcivilization/kalibrium.git"
 
 # Optional extras (pick only what you need)
-uv add "kalibrium[cli]"                # kalibrium / ml-cli (Typer + TOON)
+uv add "kalibrium[cli]"                # kalibrium (Typer + TOON)
 uv add "kalibrium[plots]"              # Matplotlib + Numba parallel acceleration
 uv add "kalibrium[feature-selection]"  # sage-importance (MIT)
 uv add "kalibrium[causal]"             # tigramite PCMCI / PCMCI+ (GPL-3)

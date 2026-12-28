@@ -9,24 +9,24 @@
 
 | Module | Lines | Classes | Functions | Summary |
 |---|---:|---:|---:|---|
-| `ml_tool.plot_style` | 1406 | 0 | 50 | One editorial style engine for every ml-cli chart. |
-| `ml_tool.viz_plots.common` | 240 | 0 | 1 | Shared imports, style re-exports, and headline chart for ``ml_tool.plots``. |
-| `ml_tool.viz_plots.confusion` | 297 | 0 | 2 | Confusion matrix panels and side-by-side comparison charts. |
-| `ml_tool.viz_plots.classification` | 632 | 0 | 3 | Period metric trends, per-class bars, and class distributions. |
-| `ml_tool.viz_plots.calibration` | 437 | 0 | 3 | Reliability diagrams, conformal coverage curves, and set-size histograms. |
-| `ml_tool.viz_plots.comparison` | 819 | 0 | 5 | Learning curves, leaderboards, stacked shares, dataset diffs, and benchmarks. |
-| `ml_tool.viz_ml.imbalance` | 554 | 0 | 3 | Imbalance diagnostics, confusion triples, and class-weight charts. |
-| `ml_tool.viz_ml.overfitting` | 431 | 0 | 3 | Overfitting curves, CV fold stability, and adversarial validation plots. |
-| `ml_tool.viz_ml.probabilistic` | 686 | 0 | 7 | Predicted-vs-actual, residual, interval coverage, PIT, and pinball plots. |
-| `ml_tool.plots_pipeline` | 831 | 0 | 5 | Charts for a multi-stage cascade benchmark. |
-| `ml_tool.plots_gallery` | 291 | 0 | 2 | End-to-end gallery of every chart in :mod:`ml_tool.plots`. |
-| `ml_tool.plots_ml_gallery` | 336 | 0 | 1 | End-to-end gallery of every chart in :mod:`ml_tool.plots_ml`. |
+| `kalibrium.plot_style` | 1406 | 0 | 50 | One editorial style engine for every kalibrium chart. |
+| `kalibrium.viz_plots.common` | 240 | 0 | 1 | Shared imports, style re-exports, and headline chart for ``kalibrium.plots``. |
+| `kalibrium.viz_plots.confusion` | 297 | 0 | 2 | Confusion matrix panels and side-by-side comparison charts. |
+| `kalibrium.viz_plots.classification` | 632 | 0 | 3 | Period metric trends, per-class bars, and class distributions. |
+| `kalibrium.viz_plots.calibration` | 437 | 0 | 3 | Reliability diagrams, conformal coverage curves, and set-size histograms. |
+| `kalibrium.viz_plots.comparison` | 819 | 0 | 5 | Learning curves, leaderboards, stacked shares, dataset diffs, and benchmarks. |
+| `kalibrium.viz_ml.imbalance` | 554 | 0 | 3 | Imbalance diagnostics, confusion triples, and class-weight charts. |
+| `kalibrium.viz_ml.overfitting` | 431 | 0 | 3 | Overfitting curves, CV fold stability, and adversarial validation plots. |
+| `kalibrium.viz_ml.probabilistic` | 686 | 0 | 7 | Predicted-vs-actual, residual, interval coverage, PIT, and pinball plots. |
+| `kalibrium.plots_pipeline` | 831 | 0 | 5 | Charts for a multi-stage cascade benchmark. |
+| `kalibrium.plots_gallery` | 291 | 0 | 2 | End-to-end gallery of every chart in :mod:`kalibrium.plots`. |
+| `kalibrium.plots_ml_gallery` | 336 | 0 | 1 | End-to-end gallery of every chart in :mod:`kalibrium.plots_ml`. |
 
-## `ml_tool.plot_style`
+## `kalibrium.plot_style`
 
-One editorial style engine for every ml-cli chart.
+One editorial style engine for every kalibrium chart.
 
-*Source:* `src/ml_tool/plot_style.py` (1406 lines)
+*Source:* `src/kalibrium/plot_style.py` (1406 lines)
 
 ### Functions
 
@@ -81,32 +81,32 @@ One editorial style engine for every ml-cli chart.
 - **`cvd_check(png_path, out_path, *, dpi)`**: Write a side-by-side original / deuteranopia / protanopia PNG.
 - **`cvd_report(paths, out_dir)`**: Run :func:`cvd_check` over every PNG in ``paths``.
 
-## `ml_tool.viz_plots.common`
+## `kalibrium.viz_plots.common`
 
-Shared imports, style re-exports, and headline chart for ``ml_tool.plots``.
+Shared imports, style re-exports, and headline chart for ``kalibrium.plots``.
 
-*Source:* `src/ml_tool/viz_plots/common.py` (240 lines)
+*Source:* `src/kalibrium/viz_plots/common.py` (240 lines)
 
 ### Functions
 
 - **`plot_headline(value, label, sublabel, ax, *, title, note)`**: Big-number stat tile: the number is the only saturated mark.
 
-## `ml_tool.viz_plots.confusion`
+## `kalibrium.viz_plots.confusion`
 
 Confusion matrix panels and side-by-side comparison charts.
 
-*Source:* `src/ml_tool/viz_plots/confusion.py` (297 lines)
+*Source:* `src/kalibrium/viz_plots/confusion.py` (297 lines)
 
 ### Functions
 
 - **`plot_confusion_matrix(cm, labels, normalize, title, ax, *, subtitle, footnote, xlabel, ylabel, annotations)`**: Confusion matrix in counts (count + row share) or row/column share.
 - **`plot_confusion_pair(cm_counts, labels, title, *, subtitle, footnote, xlabel, ylabel, annotations, panel_titles)`**: Recall and precision matrices, side by side on one percentage ramp.
 
-## `ml_tool.viz_plots.classification`
+## `kalibrium.viz_plots.classification`
 
 Period metric trends, per-class bars, and class distributions.
 
-*Source:* `src/ml_tool/viz_plots/classification.py` (632 lines)
+*Source:* `src/kalibrium/viz_plots/classification.py` (632 lines)
 
 ### Functions
 
@@ -114,11 +114,11 @@ Period metric trends, per-class bars, and class distributions.
 - **`plot_per_class_bars(df, label_col, metric_cols, title, ax, subtitle, footnote, *, highlight, ci_cols, annot...)`**: Sorted horizontal bars, one panel per metric, accent on the weakest class.
 - **`plot_class_distribution(true_counts, pred_counts, title, ax, subtitle, footnote, *, highlight, annotations, xlabel)`**: Model bias per class: predicted minus true rows, one accent on the gap.
 
-## `ml_tool.viz_plots.calibration`
+## `kalibrium.viz_plots.calibration`
 
 Reliability diagrams, conformal coverage curves, and set-size histograms.
 
-*Source:* `src/ml_tool/viz_plots/calibration.py` (437 lines)
+*Source:* `src/kalibrium/viz_plots/calibration.py` (437 lines)
 
 ### Functions
 
@@ -126,11 +126,11 @@ Reliability diagrams, conformal coverage curves, and set-size histograms.
 - **`plot_coverage_curve(df, title, subtitle, footnote, *, annotations, xlabel, ylabel, show_set_size)`**: Empirical coverage against nominal level, with the perfect line.
 - **`plot_set_size_hist(sizes, title, ax, *, subtitle, footnote, annotations, xlabel, ylabel)`**: Histogram of prediction-set sizes with the median bar in accent.
 
-## `ml_tool.viz_plots.comparison`
+## `kalibrium.viz_plots.comparison`
 
 Learning curves, leaderboards, stacked shares, dataset diffs, and benchmarks.
 
-*Source:* `src/ml_tool/viz_plots/comparison.py` (819 lines)
+*Source:* `src/kalibrium/viz_plots/comparison.py` (819 lines)
 
 ### Functions
 
@@ -140,11 +140,11 @@ Learning curves, leaderboards, stacked shares, dataset diffs, and benchmarks.
 - **`plot_dataset_diff(summary, *, title, subtitle, footnote, annotations)`**: Row deltas, per-column changes and the target shift of a dataset diff.
 - **`plot_checkpoint_benchmark(df, label_col, metric_cols, title, highlight, lower_is_better, subtitle, *, footnote, a...)`**: Small multiples: one bar panel per metric, best checkpoint highlighted.
 
-## `ml_tool.viz_ml.imbalance`
+## `kalibrium.viz_ml.imbalance`
 
 Imbalance diagnostics, confusion triples, and class-weight charts.
 
-*Source:* `src/ml_tool/viz_ml/imbalance.py` (554 lines)
+*Source:* `src/kalibrium/viz_ml/imbalance.py` (554 lines)
 
 ### Functions
 
@@ -152,11 +152,11 @@ Imbalance diagnostics, confusion triples, and class-weight charts.
 - **`plot_imbalance(report, *, title, subtitle, footnote, annotations, highlight, xlabel)`**: Class shares sorted by size, minority classes in the accent colour.
 - **`plot_class_weights(weights_by_method, *, title, subtitle, footnote, palette, highlight, annotations, ylabel)`**: Grouped bars of per-class weights, one colour per weighting method.
 
-## `ml_tool.viz_ml.overfitting`
+## `kalibrium.viz_ml.overfitting`
 
 Overfitting curves, CV fold stability, and adversarial validation plots.
 
-*Source:* `src/ml_tool/viz_ml/overfitting.py` (431 lines)
+*Source:* `src/kalibrium/viz_ml/overfitting.py` (431 lines)
 
 ### Functions
 
@@ -164,11 +164,11 @@ Overfitting curves, CV fold stability, and adversarial validation plots.
 - **`plot_cv_folds(df, *, title, subtitle, footnote, annotations, ylabel)`**: Per-fold scores as dots on a focused rate axis, with the mean and ±1 std.
 - **`plot_adversarial(df, *, title, subtitle, footnote, highlight, annotations, xlabel)`**: Ranked features that separate train from test, top drifting feature in accent.
 
-## `ml_tool.viz_ml.probabilistic`
+## `kalibrium.viz_ml.probabilistic`
 
 Predicted-vs-actual, residual, interval coverage, PIT, and pinball plots.
 
-*Source:* `src/ml_tool/viz_ml/probabilistic.py` (686 lines)
+*Source:* `src/kalibrium/viz_ml/probabilistic.py` (686 lines)
 
 ### Functions
 
@@ -180,11 +180,11 @@ Predicted-vs-actual, residual, interval coverage, PIT, and pinball plots.
 - **`plot_coverage_by_group(df, group_col, *, title, subtitle, footnote, annotations, xlabel, ylabel, highlight)`**: Empirical interval coverage per group, sorted, worst group in accent.
 - **`plot_pinball_by_quantile(df, *, title, subtitle, footnote, annotations, xlabel, ylabel, highlight)`**: Pinball loss per quantile level, the worst level in accent.
 
-## `ml_tool.plots_pipeline`
+## `kalibrium.plots_pipeline`
 
 Charts for a multi-stage cascade benchmark.
 
-*Source:* `src/ml_tool/plots_pipeline.py` (831 lines)
+*Source:* `src/kalibrium/plots_pipeline.py` (831 lines)
 
 ### Functions
 
@@ -194,22 +194,22 @@ Charts for a multi-stage cascade benchmark.
 - **`plot_stage_confusions(report, title, subtitle, footnote, *, annotations, highlight)`**: Small multiples: one confusion matrix per deciding stage.
 - **`plot_counterfactual(report, title, subtitle, footnote, *, annotations, highlight, xlabel)`**: Current accuracy against the oracle-per-stage accuracy (removal as whisker).
 
-## `ml_tool.plots_gallery`
+## `kalibrium.plots_gallery`
 
-End-to-end gallery of every chart in :mod:`ml_tool.plots`.
+End-to-end gallery of every chart in :mod:`kalibrium.plots`.
 
-*Source:* `src/ml_tool/plots_gallery.py` (291 lines)
+*Source:* `src/kalibrium/plots_gallery.py` (291 lines)
 
 ### Functions
 
 - **`render(out_dir)`**
 - **`main(argv)`**
 
-## `ml_tool.plots_ml_gallery`
+## `kalibrium.plots_ml_gallery`
 
-End-to-end gallery of every chart in :mod:`ml_tool.plots_ml`.
+End-to-end gallery of every chart in :mod:`kalibrium.plots_ml`.
 
-*Source:* `src/ml_tool/plots_ml_gallery.py` (336 lines)
+*Source:* `src/kalibrium/plots_ml_gallery.py` (336 lines)
 
 ### Functions
 

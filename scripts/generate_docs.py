@@ -13,7 +13,7 @@ import ast
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC_DIR = ROOT / "src" / "ml_tool"
+SRC_DIR = ROOT / "src" / "kalibrium"
 DOCS_DIR = ROOT / "docs"
 DOMAINS_DIR = DOCS_DIR / "domains"
 
@@ -38,8 +38,15 @@ DOMAINS: list[tuple[str, str, str, list[str]]] = [
     (
         "features",
         "Features & Time Series",
-        "Feature selection (Chatterjee xi, mRMR, grouped permutation, SAGE, PCMCI), time-series engineering, regularization, and class imbalance.",
+        "Feature selection (Chatterjee xi, mRMR, grouped permutation, SAGE, PCMCI), leak-free transforms (standard, robust, log1p, arcsinh, causal, Johnson SU), time-series engineering, regularization, and class imbalance.",
         [
+            "transforms/__init__",
+            "transforms/_base",
+            "transforms/standard",
+            "transforms/nonlinear",
+            "transforms/causal",
+            "transforms/johnson",
+            "transforms/pipeline",
             "feature_selection/__init__",
             "feature_selection/schemas",
             "feature_selection/redundancy",
@@ -136,7 +143,7 @@ DOMAINS: list[tuple[str, str, str, list[str]]] = [
     ),
     (
         "cli",
-        "CLI (`kalibrium` / `ml-cli`)",
+        "CLI (`kalibrium` / `kalibrium`)",
         "Typer command slices and TOON output helpers.",
         [
             "cli",
@@ -192,7 +199,7 @@ def _parse_module(rel_stem: str) -> dict[str, object] | None:
     source = path.read_text(encoding="utf-8")
     tree = ast.parse(source, filename=str(path))
     line_count = len(source.splitlines())
-    mod_name = f"ml_tool.{rel_stem.replace('/', '.')}"
+    mod_name = f"kalibrium.{rel_stem.replace('/', '.')}"
     if mod_name.endswith(".__init__"):
         mod_name = mod_name.removesuffix(".__init__")
 
@@ -238,7 +245,7 @@ def _render_domain_page(
     total_lines = sum(int(m["lines"]) for m in parsed)  # type: ignore[arg-type]
     total_classes = sum(len(m["classes"]) for m in parsed)  # type: ignore[arg-type]
     total_funcs = sum(len(m["functions"]) for m in parsed)  # type: ignore[arg-type]
-    namespace = f"kalibrium.{slug}" if slug != "cli" else "kalibrium / ml-cli"
+    namespace = f"kalibrium.{slug}" if slug != "cli" else "kalibrium"
 
     lines = [
         f"# {title}",
@@ -329,7 +336,7 @@ def build_all() -> None:
         n_cls = sum(len(m["classes"]) for m in parsed)  # type: ignore[arg-type]
         n_fn = sum(len(m["functions"]) for m in parsed)  # type: ignore[arg-type]
         n_ln = sum(int(m["lines"]) for m in parsed)  # type: ignore[arg-type]
-        ns = f"`kalibrium.{slug}`" if slug != "cli" else "`kalibrium` / `ml-cli`"
+        ns = f"`kalibrium.{slug}`" if slug != "cli" else "`kalibrium` / `kalibrium`"
         index_lines.append(
             f"| [{title}](domains/{slug}.md) | {ns} | {n_mod} | {n_cls} | {n_fn} | {n_ln:,} |"
         )

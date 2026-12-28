@@ -9,8 +9,8 @@ import polars as pl
 import pytest
 
 from kalibrium.data import leakage_audit
-from ml_tool.leakage_audit import LeakageAuditor
-from ml_tool.splits import (
+from kalibrium.leakage_audit import LeakageAuditor
+from kalibrium.splits import (
     MultilabelStratifiedKFoldSplitter,
     PanelTimeSeriesSplitter,
     TemporalSplitter,

@@ -3,28 +3,28 @@
 > Datasets, YAML configs, purged chronological splits, hashing, SQLite store, and ontology.
 
 - **Namespace:** `kalibrium.data`
-- **Modules:** `10` · **Classes:** `29` · **Functions:** `45` · **Lines:** `4,987`
+- **Modules:** `10` · **Classes:** `29` · **Functions:** `45` · **Lines:** `5,015`
 
 ## Overview
 
 | Module | Lines | Classes | Functions | Summary |
 |---|---:|---:|---:|---|
-| `ml_tool.dataset` | 387 | 2 | 1 | One dataset and the splits you can draw from it, in one object. |
-| `ml_tool.datasets` | 729 | 0 | 6 | Dataset versions: content-addressed snapshots, loading, diff and checkout. |
-| `ml_tool.configs` | 327 | 0 | 12 | YAML configuration versions: deep merge, dotted overrides, diff and restore. |
-| `ml_tool.splits` | 1418 | 10 | 8 | Dataset splitting: explicit files, random holdout and temporal holdout. |
-| `ml_tool.leakage_audit` | 571 | 3 | 0 | Unified dataset leakage, causality, temporality, and drift auditor. |
-| `ml_tool.hashing` | 132 | 0 | 5 | Content hashing for datasets, files and configuration text. |
-| `ml_tool.store` | 786 | 2 | 2 | SQLite store of an ML project (``.ml/ml.sqlite``) and project root discovery. |
-| `ml_tool.ontology` | 200 | 12 | 0 | Pydantic V2 ontology of an ML project. |
-| `ml_tool.layout` | 150 | 0 | 8 | Canonical experiment-centric project layout. |
-| `ml_tool.migrate` | 287 | 0 | 3 | One-shot migration into the experiment-centric layout. |
+| `kalibrium.dataset` | 387 | 2 | 1 | One dataset and the splits you can draw from it, in one object. |
+| `kalibrium.datasets` | 729 | 0 | 6 | Dataset versions: content-addressed snapshots, loading, diff and checkout. |
+| `kalibrium.configs` | 327 | 0 | 12 | YAML configuration versions: deep merge, dotted overrides, diff and restore. |
+| `kalibrium.splits` | 1433 | 10 | 8 | Dataset splitting: explicit files, random holdout and temporal holdout. |
+| `kalibrium.leakage_audit` | 584 | 3 | 0 | Unified dataset leakage, causality, temporality, and drift auditor. |
+| `kalibrium.hashing` | 132 | 0 | 5 | Content hashing for datasets, files and configuration text. |
+| `kalibrium.store` | 786 | 2 | 2 | SQLite store of an ML project (``.ml/ml.sqlite``) and project root discovery. |
+| `kalibrium.ontology` | 200 | 12 | 0 | Pydantic V2 ontology of an ML project. |
+| `kalibrium.layout` | 150 | 0 | 8 | Canonical experiment-centric project layout. |
+| `kalibrium.migrate` | 287 | 0 | 3 | One-shot migration into the experiment-centric layout. |
 
-## `ml_tool.dataset`
+## `kalibrium.dataset`
 
 One dataset and the splits you can draw from it, in one object.
 
-*Source:* `src/ml_tool/dataset.py` (387 lines)
+*Source:* `src/kalibrium/dataset.py` (387 lines)
 
 ### Classes
 
@@ -53,11 +53,11 @@ One dataset and the splits you can draw from it, in one object.
 
 - **`keep_groups_together_across(parts, group_col, key_col)`**: Move a straddling group into the later role: train -> valid -> test.
 
-## `ml_tool.datasets`
+## `kalibrium.datasets`
 
 Dataset versions: content-addressed snapshots, loading, diff and checkout.
 
-*Source:* `src/ml_tool/datasets.py` (729 lines)
+*Source:* `src/kalibrium/datasets.py` (729 lines)
 
 ### Functions
 
@@ -68,11 +68,11 @@ Dataset versions: content-addressed snapshots, loading, diff and checkout.
 - **`checkout(store, ref, out_path)`**: Write one dataset version to a CSV or parquet file and return the path.
 - **`diff(store, base_ref, head_ref, sample_rows)`**: Compare two dataset versions, git style.
 
-## `ml_tool.configs`
+## `kalibrium.configs`
 
 YAML configuration versions: deep merge, dotted overrides, diff and restore.
 
-*Source:* `src/ml_tool/configs.py` (327 lines)
+*Source:* `src/kalibrium/configs.py` (327 lines)
 
 ### Functions
 
@@ -89,11 +89,11 @@ YAML configuration versions: deep merge, dotted overrides, diff and restore.
 - **`diff(store, a_ref, b_ref)`**: Diff two config versions on their flattened keys.
 - **`restore(store, checkpoint_ref, out_path)`**: Write the config that produced a checkpoint and report its dataset refs.
 
-## `ml_tool.splits`
+## `kalibrium.splits`
 
 Dataset splitting: explicit files, random holdout and temporal holdout.
 
-*Source:* `src/ml_tool/splits.py` (1418 lines)
+*Source:* `src/kalibrium/splits.py` (1433 lines)
 
 ### Classes
 
@@ -151,11 +151,11 @@ Dataset splitting: explicit files, random holdout and temporal holdout.
 - **`describe_splits(parts)`**: One row per role: size, share, first and last index.
 - **`write_splits(parts, directory, plan)`**: Write one parquet per role plus ``split.yaml`` into ``directory``.
 
-## `ml_tool.leakage_audit`
+## `kalibrium.leakage_audit`
 
 Unified dataset leakage, causality, temporality, and drift auditor.
 
-*Source:* `src/ml_tool/leakage_audit.py` (571 lines)
+*Source:* `src/kalibrium/leakage_audit.py` (584 lines)
 
 ### Classes
 
@@ -174,11 +174,11 @@ Unified dataset leakage, causality, temporality, and drift auditor.
 
 - `audit(parts, *, source)`: Execute all applicable leakage, causality, and shift checks.
 
-## `ml_tool.hashing`
+## `kalibrium.hashing`
 
 Content hashing for datasets, files and configuration text.
 
-*Source:* `src/ml_tool/hashing.py` (132 lines)
+*Source:* `src/kalibrium/hashing.py` (132 lines)
 
 ### Functions
 
@@ -188,11 +188,11 @@ Content hashing for datasets, files and configuration text.
 - **`row_hashes(df)`**: Return one uint64 hash per row, computed on sorted column names.
 - **`dataset_digest(df)`**: Return a 12-hex-character, order-insensitive content digest.
 
-## `ml_tool.store`
+## `kalibrium.store`
 
 SQLite store of an ML project (``.ml/ml.sqlite``) and project root discovery.
 
-*Source:* `src/ml_tool/store.py` (786 lines)
+*Source:* `src/kalibrium/store.py` (786 lines)
 
 ### Classes
 
@@ -251,11 +251,11 @@ SQLite store of an ML project (``.ml/ml.sqlite``) and project root discovery.
 - **`now_iso()`**
 - **`find_root(start)`**: Walk up from ``start`` until a folder holding ``.ml/`` is found.
 
-## `ml_tool.ontology`
+## `kalibrium.ontology`
 
 Pydantic V2 ontology of an ML project.
 
-*Source:* `src/ml_tool/ontology.py` (200 lines)
+*Source:* `src/kalibrium/ontology.py` (200 lines)
 
 ### Classes
 
@@ -289,11 +289,11 @@ Pydantic V2 ontology of an ML project.
 
 #### `class DiffSummary` — Git-like summary of the change between two dataset versions.
 
-## `ml_tool.layout`
+## `kalibrium.layout`
 
 Canonical experiment-centric project layout.
 
-*Source:* `src/ml_tool/layout.py` (150 lines)
+*Source:* `src/kalibrium/layout.py` (150 lines)
 
 ### Functions
 
@@ -306,11 +306,11 @@ Canonical experiment-centric project layout.
 - **`exports_dir(root, experiment, create)`**: Return ``experiments/<experiment>/exports``.
 - **`experiment_of(root, path)`**: Return the experiment owning ``path``, or ``None`` outside the tree.
 
-## `ml_tool.migrate`
+## `kalibrium.migrate`
 
 One-shot migration into the experiment-centric layout.
 
-*Source:* `src/ml_tool/migrate.py` (287 lines)
+*Source:* `src/kalibrium/migrate.py` (287 lines)
 
 ### Functions
 

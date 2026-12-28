@@ -5,10 +5,10 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from ml_tool import _numba_kernels as nk
-from ml_tool.bootstrap_stats import metrics_from_confusion
-from ml_tool.calibration import _bin_stats
-from ml_tool.metrics import pinball_loss, winkler_score
+from kalibrium import _numba_kernels as nk
+from kalibrium.bootstrap_stats import metrics_from_confusion
+from kalibrium.calibration import _bin_stats
+from kalibrium.metrics import pinball_loss, winkler_score
 
 
 def _require_numba() -> dict:

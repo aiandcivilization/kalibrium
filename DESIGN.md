@@ -1,6 +1,6 @@
-# ml-cli design contract (shared by all implementation batches)
+# kalibrium design contract (shared by all implementation batches)
 
-Repository: `https://github.com/aiandcivilization/ml-tool` (local clone `~/ml-tool`, package `src/ml_tool/`, venv `.venv`, Python 3.13). The legacy `~/.god-tier-cli/tools/ml_tool/` copy is archived and must not be edited.
+Repository: `https://github.com/aiandcivilization/kalibrium` (local clone `~/kalibrium`, package `src/kalibrium/`, venv `.venv`, Python 3.13). The legacy `~/.god-tier-cli/tools/kalibrium/` copy is archived and must not be edited.
 Research input: `~/ml_research_repos/RESEARCH_REPORT.md` (read sections b and c).
 Already written, do not rewrite (extend only if needed): `ontology.py` (Pydantic V2 objects),
 `store.py` (SQLite access, `Store`, `find_root`, `now_iso`), `sql/001_init.sql` (schema).
@@ -12,7 +12,7 @@ Already written, do not rewrite (extend only if needed): `ontology.py` (Pydantic
   tables via `cli_common.toon_output.render_data_as_toon(columns, rows)`).
 - SQL lives in `.sql` files, never long SQL strings in Python (short one-liners in store.py are fine).
 - Zero pytest, no `tests/` folder. Proof = run the real code end to end on real or synthetic data
-  with `cd ~/.god-tier-cli/tools/ml_tool && uv run python -c "..."` (or a script in
+  with `cd ~/.god-tier-cli/tools/kalibrium && uv run python -c "..."` (or a script in
   `/tmp/claude-1000/ml_tool_smoke/`) and read the output back.
 - Do NOT run `uv add` / edit `pyproject.toml` dependencies: the venv already has numpy, pandas,
   pyarrow, scipy, scikit-learn, matplotlib, pydantic, pyyaml, typer, python-toon, cli-common.
@@ -72,7 +72,7 @@ Already written, do not rewrite (extend only if needed): `ontology.py` (Pydantic
     registers an existing legacy checkpoint folder (creates a finished run of kind "train").
 - `scaffold.py`: `init_project(path, name, datasets=("train","valid","test"), task="classification")
   -> dict` creates the layout below (idempotent: never overwrites an existing file, reports created
-  vs kept), writes templates from `src/ml_tool/templates/`, creates `.ml/ml.sqlite` via `Store.create`.
+  vs kept), writes templates from `src/kalibrium/templates/`, creates `.ml/ml.sqlite` via `Store.create`.
 
 ```
 <project>/
@@ -165,7 +165,7 @@ Already written, do not rewrite (extend only if needed): `ontology.py` (Pydantic
   a source note. **Every rate axis is percent** (`percent_axis`/`rate_axis`), never `0.8` under a
   title that says `80 %`. No legend when direct labels fit.
   Typography: bundled **Inter** (Regular, SemiBold, Bold + two tabular-digit variants) under
-  `src/ml_tool/fonts/` with `OFL.txt`; registered with `font_manager.addfont` at import, no network.
+  `src/kalibrium/fonts/` with `OFL.txt`; registered with `font_manager.addfont` at import, no network.
   Fallback chain Inter → Source Sans 3 → IBM Plex Sans → Arial → DejaVu Sans; `font_report()`
   returns the resolved family, file and whether the bundle loaded. Numeric labels and numeric ticks
   use the tabular twin. Three text tiers only — title / body / note — in two presets:
@@ -198,8 +198,8 @@ Already written, do not rewrite (extend only if needed): `ontology.py` (Pydantic
   `plots_ml.py` and `plots_pipeline.py` follow the same recipes (imbalance, class weights, overfitting,
   CV folds, adversarial, predicted vs actual, residuals, interval coverage, PIT, quantile reliability,
   pinball, stage breakdown, error attribution, accuracy by group and stage, stage confusions,
-  counterfactual). Write `src/ml_tool/plots_gallery.py` and `plots_ml_gallery.py`
-  (`python -m ml_tool.plots_gallery <out_dir>`) as the end-to-end proof.
+  counterfactual). Write `src/kalibrium/plots_gallery.py` and `plots_ml_gallery.py`
+  (`python -m kalibrium.plots_gallery <out_dir>`) as the end-to-end proof.
 
 ### Batch D (after A, B, B2, C): CLI + packaging
 - `cli.py` (Typer, `install_toon_help_patch` before the app), sub-apps: `init`, `status`,
@@ -239,7 +239,7 @@ Already written, do not rewrite (extend only if needed): `ontology.py` (Pydantic
     `PipelineReport.save(directory) -> list[Path]` writes `global.csv`, `stages.csv`,
     `counterfactual.csv`, `group_stage.csv`, `by_confidence.csv`, `errors.csv`,
     `confusion_<stage>.csv` and `report.yaml`.
-- `plots_pipeline.py` (imports the palette and editorial helpers from `ml_tool.plots`, returns `Figure`,
+- `plots_pipeline.py` (imports the palette and editorial helpers from `kalibrium.plots`, returns `Figure`,
   optional `title`/`subtitle`/`footnote` for French figures; stage colours fixed by pipeline order,
   `unclaimed` neutral): `plot_stage_breakdown(report)` (100 % share bar + per-stage accuracy with CI),
   `plot_error_attribution(report)` (errors per stage and share of all errors),
@@ -263,9 +263,9 @@ Already written, do not rewrite (extend only if needed): `ontology.py` (Pydantic
     has_text=False) -> list[Recommendation]` ordered by priority: stratified split, imbalance-aware
     metrics (balanced accuracy, macro F1, PR-AUC, QWK for ordinal), loss reweighting
     (`auto_class_weights Balanced/SqrtBalanced`, explicit `class_weights`, effective-number weights,
-    focal loss), threshold moving (links `ml_tool.thresholds`), resampling (random over/under, SMOTE
+    focal loss), threshold moving (links `kalibrium.thresholds`), resampling (random over/under, SMOTE
     only with numeric non-text features), balanced ensemble, post-hoc calibration (links
-    `ml_tool.calibration`). Resampling and ensemble are omitted for `none`/`mild`.
+    `kalibrium.calibration`). Resampling and ensemble are omitted for `none`/`mild`.
   - `compute_class_weights(y, method="balanced"|"sqrt_balanced"|"effective_number"|"inverse_freq",
     beta=0.999) -> dict[label, float]` (`balanced`/`sqrt_balanced`/`effective_number`/`inverse_freq`
     rescaled to mean sample weight 1 except balanced, which already is); `sample_weights(y,
@@ -333,7 +333,7 @@ Already written, do not rewrite (extend only if needed): `ontology.py` (Pydantic
     [predicted_class, confidence, second_class, second_probability, margin, entropy,
     top2_confidence]`.
 - `plots_ml.py` (imports `apply_style`, `save_figure` and every palette constant from
-  `ml_tool.plots`; returns `Figure`; status colours for verdicts, series colours for series):
+  `kalibrium.plots`; returns `Figure`; status colours for verdicts, series colours for series):
   `plot_confusion_triple(cm_counts, labels, title=None)` (counts + recall rows + precision columns,
   shared ramp, dynamic size), `plot_imbalance(report)`, `plot_class_weights(weights_by_method)`,
   `plot_overfitting(train_curve, valid_curve, best_iteration=None, metric_mode="min")` (shaded gap,
@@ -343,8 +343,8 @@ Already written, do not rewrite (extend only if needed): `ontology.py` (Pydantic
   `plot_interval_coverage(y, lo, hi, x=None, n_samples=200, nominal=None)` (band, missed points in
   red, figure legend), `plot_quantile_reliability(df)`, `plot_pit_histogram(pit)`,
   `plot_coverage_by_group(df, group_col)`, `plot_pinball_by_quantile(df)`.
-  `plot_checkpoint_benchmark` is imported from `ml_tool.plots` (one implementation, `plots.py`).
-  Gallery: `python -m ml_tool.plots_ml_gallery [out_dir]` renders
+  `plot_checkpoint_benchmark` is imported from `kalibrium.plots` (one implementation, `plots.py`).
+  Gallery: `python -m kalibrium.plots_ml_gallery [out_dir]` renders
   all fourteen charts on synthetic data through the real modules.
   Proof: `/tmp/claude-1000/ml_tool_smoke/G/batch_g_smoke.py`, `batch_g_edges.py` and the PNGs in
   `/tmp/claude-1000/ml_tool_smoke/G/gallery/` + `edges/`.
@@ -424,12 +424,12 @@ result.
   `new_session`, `push_file`, `pull_file`, `exec_shell`, `job_start`,
   `job_status`, `job_logs`, `job_stop`, `stop_session`, `stop_safe`,
   `auth_state`, `require_auth`.
-- `python -m ml_tool.remote_colab {latest-run|export}`: the **remote** entry
+- `python -m kalibrium.remote_colab {latest-run|export}`: the **remote** entry
   point, executed on the runtime against the pushed store. It prints a TOON
   payload between `__ML_CLI_PAYLOAD__` and `__ML_CLI_END__`; the local side
   slices it and decodes it with `cli_common.toon_query` (never a shell parser).
 
-### Run bundle format (`ml-cli run export` / `run import`)
+### Run bundle format (`kalibrium run export` / `run import`)
 
 ```
 manifest.json
@@ -437,7 +437,7 @@ runs/<run folder>/...            every file of the run folder
 checkpoints/<folder>/...         every file of each checkpoint of the run
 ```
 
-`manifest.json` carries `format: ml-cli-run-bundle`, `format_version: 1`, the
+`manifest.json` carries `format: kalibrium-run-bundle`, `format_version: 1`, the
 run row (id, name, experiment, kind, status, timestamps, git sha/dirty, argv,
 host, seed, notes), the **full metric history** (not only `latest_metrics`),
 params, tags, the dataset refs **with `digest` + `file_sha256`** (never the
@@ -446,7 +446,7 @@ checkpoints (`step`, `monitor`, `score`, `sha256`, `aliases`, folder) and the
 artifacts (kind, path, sha256).
 
 `import_run` verifies each dataset **digest** exists locally (`data add` the
-same file first, or import fails with `error: [db] ... | next: ml-cli data add
+same file first, or import fails with `error: [db] ... | next: kalibrium data add
 <name> <file>`), inserts the config version by sha, copies the folders into the
 first free `runs/` / `checkpoints/` name, inserts the run **with its remote id**
 and its remote `ended_at`, upserts params/metrics/tags, inserts checkpoints and
@@ -457,7 +457,7 @@ as the `imported_parent_checkpoint_id` tag instead of a foreign key. A second
 import of the same bundle is a no-op (`created: false`) and never duplicates a
 folder, a checkpoint or a metric.
 
-### Remote flow (`ml-cli colab run`)
+### Remote flow (`kalibrium colab run`)
 
 1. Resolve the entry, the config and the dataset refs; **guard**; **require
    auth** (a cached OAuth token from `colab --auth=oauth2 usage`).
@@ -465,7 +465,7 @@ folder, a checkpoint or a metric.
 3. Build the bundle in a temp folder: `src/`, the experiment folder (or the
    script), `configs/`, the project `pyproject.toml`/`requirements.txt`, only
    the referenced dataset parquets at their store-relative paths, a
-   `sqlite3.backup()` snapshot of `.ml/ml.sqlite`, the `ml_tool` wheel, the
+   `sqlite3.backup()` snapshot of `.ml/ml.sqlite`, the `kalibrium` wheel, the
    generated `requirements.txt`, `manifest.json`; one `.tar.gz`.
 4. `colab-cli new --session ml-<project>-<experiment>-<6hex> [--gpu|--tpu]
    [--high-mem]`, then `colab-cli status --session <s> --live` for the real
@@ -480,7 +480,7 @@ folder, a checkpoint or a metric.
    clock.
 8. Poll `colab-cli job status` (no log in the poll payload) until the exit code
    exists, or kill the job and release the runtime at `--timeout`.
-9. `python -m ml_tool.remote_colab latest-run --experiment <exp>` on the
+9. `python -m kalibrium.remote_colab latest-run --experiment <exp>` on the
    runtime, then `export --run <id> --out <remote>/artifacts/run_bundle.tar.gz`.
 10. `colab-cli pull` that one bundle, `import_run` it locally.
 11. Read `colab-cli usage` (balance after), tag the imported run
@@ -509,7 +509,7 @@ the remote export entry point does not either, so the explicit
 
 ### Packaging fix (needed by the wheel)
 
-`[tool.setuptools.package-data] ml_tool = ["sql/*.sql", "templates/**/*"]`.
+`[tool.setuptools.package-data] kalibrium = ["sql/*.sql", "templates/**/*"]`.
 Without it the built wheel had no `sql/001_init.sql` and no templates, so
 `Store.create` and `scaffold.init_project` failed on any machine installing the
 wheel — including the runtime.
@@ -597,7 +597,7 @@ experiments/<experiment>/
 Proof: `/tmp/ml_struct_test` (init -> dataset -> `split show` -> run with three
 `log_evaluation` calls -> checkpoint inside the experiment -> `run report
 --split test`), plus a real tabular study
-migrated with `ml-cli migrate layout --apply`.
+migrated with `kalibrium migrate layout --apply`.
 
 ## Batch: interchangeable techniques + encoder inference (2026-11-11)
 
@@ -607,7 +607,7 @@ migrated with `ml-cli migrate layout --apply`.
   `TECHNIQUES`, `get`, `list_techniques(kind=None)`, `describe(slug)`,
   `build_loss(slug, **params)`, `lora_settings`, `apply_lora(model, ...)`,
   `detect_head(model)`. Importing it never imports torch: the factories import it
-  inside the call, so `ml-cli technique list` runs in a scikit-learn environment.
+  inside the call, so `kalibrium technique list` runs in a scikit-learn environment.
   Losses: `bce`, `asymmetric-loss` (arXiv 2009.14119, code adapted from
   Alibaba-MIIL/ASL, MIT), `zlpr-loss` (arXiv 2208.02955, ported from bert4keras,
   Apache-2.0), `focal-loss`. Each entry carries `graph_ref`, the
@@ -626,7 +626,7 @@ migrated with `ml-cli migrate layout --apply`.
   --text-col [--labels --thresholds --output]`. `predict` needs torch in the
   active environment: it says so and points at the project venv.
 
-Proof: `ml-cli technique list --kind loss` in the torch-free tool venv;
-`ml-cli predict` on a LoRA checkpoint (`bert-tiny`, 702 verbatims, proba + pred
+Proof: `kalibrium technique list --kind loss` in the torch-free tool venv;
+`kalibrium predict` on a LoRA checkpoint (`bert-tiny`, 702 verbatims, proba + pred
 columns written); the ARC encoder trainer run end to end (8 % of the verbatims,
 CPU, macro-F1 0.300 at 0.5 -> 0.391 at per-label thresholds).

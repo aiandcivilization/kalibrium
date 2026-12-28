@@ -61,4 +61,4 @@ nav:
       - Evaluation & Metrics: domains/eval.md
       - Visualization: domains/viz.md
       - Tracking, Hub & Remote: domains/ops.md
-      - CLI (kalibrium / ml-cli): domains/cli.md
+      - CLI (kalibrium): domains/cli.md

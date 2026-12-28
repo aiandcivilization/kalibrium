@@ -1,6 +1,6 @@
 """Data versioning, YAML configs, purged splits, hashing, and project store."""
 
-from ml_tool import (
+from kalibrium import (
     configs,
     dataset,
     datasets,

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{project_name}} — conclusion</title>
+  <style>
+    :root { color-scheme: light; }
+    body {
+      margin: 0 auto;
+      max-width: 960px;
+      padding: 40px 24px 80px;
+      background: #fcfcfb;
+      color: #0b0b0b;
+      font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "DejaVu Sans", sans-serif;
+    }
+    h1, h2 { line-height: 1.2; }
+    h1 { font-size: 32px; margin-bottom: 4px; }
+    h2 { font-size: 22px; margin-top: 40px; border-bottom: 1px solid #e4e3df; padding-bottom: 6px; }
+    .subtitle, .footnote, figcaption { color: #52514e; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin: 24px 0; }
+    .card { border: 1px solid #e4e3df; border-radius: 8px; padding: 16px; background: #fff; }
+    .card .value { font-size: 34px; font-weight: 600; }
+    .card .label { font-size: 13px; color: #52514e; text-transform: uppercase; letter-spacing: .04em; }
+    table { border-collapse: collapse; width: 100%; margin: 16px 0; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e4e3df; }
+    th { font-size: 13px; color: #52514e; text-transform: uppercase; letter-spacing: .04em; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    figure { margin: 24px 0; }
+    figure img { max-width: 100%; border: 1px solid #e4e3df; border-radius: 6px; }
+    code { background: #f0efec; padding: 1px 5px; border-radius: 4px; font-size: 90%; }
+    .good { color: #0ca30c; }
+    .warning { color: #b7791f; }
+    .critical { color: #d03b3b; }
+  </style>
+</head>
+<body>
+  <h1>{{project_name}}</h1>
+  <p class="subtitle">Conclusion · dataset <code>REPLACE_DATASET_REF</code> · best run <code>REPLACE_RUN_ID</code></p>
+
+  <div class="cards">
+    <div class="card"><div class="value">REPLACE</div><div class="label">Primary metric</div></div>
+    <div class="card"><div class="value">REPLACE</div><div class="label">Baseline</div></div>
+    <div class="card"><div class="value">REPLACE</div><div class="label">Coverage @ 90%</div></div>
+    <div class="card"><div class="value">REPLACE</div><div class="label">Test rows</div></div>
+  </div>
+
+  <h2>1. Question</h2>
+  <p>Restate the decision and the population from <code>TASK.md</code>.</p>
+
+  <h2>2. Data</h2>
+  <p>Dataset versions used, row counts, period, exclusions, and what changed
+  between the compared versions (<code>kalibrium data diff</code>).</p>
+
+  <h2>3. Method</h2>
+  <p>Model family, split design, early stopping, thresholds, calibration and
+  conformal settings. Point to the config ref and the run id.</p>
+
+  <h2>4. Results</h2>
+  <table>
+    <thead><tr><th>Split</th><th>Metric</th><th>Value</th><th>95% CI</th><th>n</th></tr></thead>
+    <tbody>
+      <tr><td>valid</td><td>REPLACE</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+      <tr><td>test</td><td>REPLACE</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>
+    </tbody>
+  </table>
+
+  <figure>
+    <img src="experiments/REPLACE/graphs/REPLACE.png" alt="REPLACE">
+    <figcaption>REPLACE: state the finding in the caption, with n and period.</figcaption>
+  </figure>
+
+  <h2>5. Calibration and conformal</h2>
+  <p>Reliability curve, ECE, Brier score, empirical coverage versus nominal
+  level, mean set size or interval width.</p>
+
+  <h2>6. Limitations</h2>
+  <ul>
+    <li>REPLACE: sampling bias, label noise, drift, segment coverage.</li>
+    <li>REPLACE: what the study does not prove.</li>
+  </ul>
+
+  <h2>7. Decision</h2>
+  <p class="good"><strong>REPLACE:</strong> ship, iterate, or stop — with the condition.</p>
+
+  <h2>Reproduction</h2>
+  <pre><code>kalibrium config restore REPLACE_CHECKPOINT
+uv run python src/train.py --config configs/base.yaml --experiment REPLACE
+kalibrium run show REPLACE_RUN_ID</code></pre>
+
+  <p class="footnote">Generated from run metadata, not hand-edited numbers.
+  Source: <code>.ml/ml.sqlite</code> and the run artifacts.</p>
+</body>
+</html>

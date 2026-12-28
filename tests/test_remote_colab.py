@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
-from ml_tool import remote_colab
+from kalibrium import remote_colab
 
 
 def test_colab_binary_resolves_gpu_cli_not_deprecated_alias() -> None:

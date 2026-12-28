@@ -1,4 +1,4 @@
-"""Regression tests for time-series audit fixes in ml_tool."""
+"""Regression tests for time-series audit fixes in kalibrium."""
 
 from __future__ import annotations
 
@@ -8,8 +8,8 @@ import numpy as np
 import polars as pl
 import pytest
 
-from ml_tool import conformal, metrics, probabilistic, splits, timeseries
-from ml_tool.probabilistic import _quantile_lp
+from kalibrium import conformal, metrics, probabilistic, splits, timeseries
+from kalibrium.probabilistic import _quantile_lp
 
 
 def _frame(n: int = 120) -> pl.DataFrame:
@@ -208,7 +208,7 @@ def test_grouped_quantile_metrics_and_cluster_bootstrap() -> None:
 
 
 def test_quantile_isotonic_calibrator_maps_monotonically() -> None:
-    from ml_tool import calibration
+    from kalibrium import calibration
 
     rng = np.random.default_rng(3)
     q_pred = rng.normal(0.0, 1.0, size=500)

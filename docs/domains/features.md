@@ -1,37 +1,147 @@
 # Features & Time Series
 
-> Feature selection (Chatterjee xi, mRMR, grouped permutation, SAGE, PCMCI), time-series engineering, regularization, and class imbalance.
+> Feature selection (Chatterjee xi, mRMR, grouped permutation, SAGE, PCMCI), leak-free transforms (standard, robust, log1p, arcsinh, causal, Johnson SU), time-series engineering, regularization, and class imbalance.
 
 - **Namespace:** `kalibrium.features`
-- **Modules:** `11` · **Classes:** `17` · **Functions:** `24` · **Lines:** `4,318`
+- **Modules:** `18` · **Classes:** `30` · **Functions:** `30` · **Lines:** `5,392`
 
 ## Overview
 
 | Module | Lines | Classes | Functions | Summary |
 |---|---:|---:|---:|---|
-| `ml_tool.feature_selection` | 55 | 0 | 0 | Modular, pluggable feature redundancy, importance, and causal selection. |
-| `ml_tool.feature_selection.schemas` | 89 | 6 | 0 | Typed result schemas for ``ml_tool.feature_selection``. |
-| `ml_tool.feature_selection.redundancy` | 442 | 1 | 3 | Fast redundancy detection: Spearman, Chatterjee's xi, and hybrid clustering. |
-| `ml_tool.feature_selection.mrmr` | 171 | 1 | 0 | Minimum Redundancy Maximum Relevance (mRMR) selector using scikit-learn MI. |
-| `ml_tool.feature_selection.importance` | 232 | 2 | 0 | Model-aware global importance: grouped block permutation and optional SAGE. |
-| `ml_tool.feature_selection.causal` | 166 | 1 | 0 | Lazy pluggable wrapper around ``tigramite`` PCMCI / PCMCI+ causal discovery. |
-| `ml_tool.feature_selection.io` | 91 | 0 | 1 | Native Polars 2.x and optional DuckDB frame loaders for feature selection. |
-| `ml_tool.feature_selection.pipeline` | 154 | 1 | 0 | Composable orchestrator chaining redundancy, mRMR, importance, and causality. |
-| `ml_tool.timeseries` | 874 | 1 | 2 | Reusable time-series feature engineering primitives. |
-| `ml_tool.regularization` | 1096 | 1 | 7 | Anti-overfitting toolkit, CatBoost first. |
-| `ml_tool.imbalance` | 948 | 3 | 11 | Class-imbalance diagnostics and remedies. |
+| `kalibrium.transforms` | 37 | 0 | 0 | Leak-free, Numba-accelerated feature & target transforms for tabular and time-series ML. |
+| `kalibrium.transforms._base` | 193 | 2 | 5 | Base protocol, NumPy/Polars conversion helpers, and optional Numba kernels. |
+| `kalibrium.transforms.standard` | 180 | 3 | 0 | Standard affine scalers: Z-score, Robust (IQR/MAD), and Min-Max. |
+| `kalibrium.transforms.nonlinear` | 228 | 4 | 0 | Monotone non-linear variance/skew transforms: log1p, signed log1p, arcsinh, power. |
+| `kalibrium.transforms.causal` | 213 | 2 | 0 | Leak-free Prefix@k and Causal(+arcsinh) normalizers (arXiv:2606.09954). |
+| `kalibrium.transforms.johnson` | 179 | 1 | 1 | Non-linear reversible Johnson S_U normalizer (NoRIN, arXiv:2605.10823). |
+| `kalibrium.transforms.pipeline` | 44 | 1 | 0 | Composable transform pipeline with reverse-order inverse transforms. |
+| `kalibrium.feature_selection` | 55 | 0 | 0 | Modular, pluggable feature redundancy, importance, and causal selection. |
+| `kalibrium.feature_selection.schemas` | 89 | 6 | 0 | Typed result schemas for ``kalibrium.feature_selection``. |
+| `kalibrium.feature_selection.redundancy` | 442 | 1 | 3 | Fast redundancy detection: Spearman, Chatterjee's xi, and hybrid clustering. |
+| `kalibrium.feature_selection.mrmr` | 171 | 1 | 0 | Minimum Redundancy Maximum Relevance (mRMR) selector using scikit-learn MI. |
+| `kalibrium.feature_selection.importance` | 232 | 2 | 0 | Model-aware global importance: grouped block permutation and optional SAGE. |
+| `kalibrium.feature_selection.causal` | 166 | 1 | 0 | Lazy pluggable wrapper around ``tigramite`` PCMCI / PCMCI+ causal discovery. |
+| `kalibrium.feature_selection.io` | 91 | 0 | 1 | Native Polars 2.x and optional DuckDB frame loaders for feature selection. |
+| `kalibrium.feature_selection.pipeline` | 154 | 1 | 0 | Composable orchestrator chaining redundancy, mRMR, importance, and causality. |
+| `kalibrium.timeseries` | 874 | 1 | 2 | Reusable time-series feature engineering primitives. |
+| `kalibrium.regularization` | 1096 | 1 | 7 | Anti-overfitting toolkit, CatBoost first. |
+| `kalibrium.imbalance` | 948 | 3 | 11 | Class-imbalance diagnostics and remedies. |
 
-## `ml_tool.feature_selection`
+## `kalibrium.transforms`
+
+Leak-free, Numba-accelerated feature & target transforms for tabular and time-series ML.
+
+*Source:* `src/kalibrium/transforms/__init__.py` (37 lines)
+
+## `kalibrium.transforms._base`
+
+Base protocol, NumPy/Polars conversion helpers, and optional Numba kernels.
+
+*Source:* `src/kalibrium/transforms/_base.py` (193 lines)
+
+### Classes
+
+#### `class MatrixEnvelope` — Metadata describing the caller's original container for round-tripping.
+
+#### `class BaseScaler` — Abstract leak-free scaler supporting NumPy arrays and Polars DataFrames.
+
+- `fit(X, *, columns)`
+- `transform(X, *, columns)`
+- `transform(X, *, columns)`
+- `transform(X, *, columns)`
+- `inverse_transform(X, *, columns)`
+- `inverse_transform(X, *, columns)`
+- `inverse_transform(X, *, columns)`
+- `fit_transform(X, *, columns)`
+
+### Functions
+
+- **`transform_backend()`**: Return ``'numba'`` when compiled transform kernels are active, else ``'numpy'``.
+- **`to_matrix(data, columns)`**: Convert a NumPy array or Polars DataFrame into a float64 2D matrix.
+- **`from_matrix(mat, envelope)`**: Restore a transformed float64 matrix back into the caller's container type.
+- **`safe_scale(values, eps)`**: Replace zero or non-finite scale estimates with ``1.0`` to avoid NaN/inf.
+- **`check_fitted(is_fitted, cls_name)`**: Raise ``RuntimeError`` when transforming before ``fit()``.
+
+## `kalibrium.transforms.standard`
+
+Standard affine scalers: Z-score, Robust (IQR/MAD), and Min-Max.
+
+*Source:* `src/kalibrium/transforms/standard.py` (180 lines)
+
+### Classes
+
+#### `class StandardScaler` — Zero-mean, unit-variance standardization fitted strictly on training rows.
+
+#### `class RobustScaler` — Heavy-tail-resistant scaler using median and IQR or scaled MAD.
+
+#### `class MinMaxScaler` — Linear range normalization mapping ``[data_min, data_max]`` to ``feature_range``.
+
+## `kalibrium.transforms.nonlinear`
+
+Monotone non-linear variance/skew transforms: log1p, signed log1p, arcsinh, power.
+
+*Source:* `src/kalibrium/transforms/nonlinear.py` (228 lines)
+
+### Classes
+
+#### `class Log1pScaler` — Safe ``log1p(clip(x + shift, clip_min))`` transform with exact ``expm1`` inverse.
+
+#### `class SignedLog1pScaler` — Signed ``log1p`` transform handling negative prices/residuals smoothly.
+
+#### `class ArcsinhScaler` — Smooth signed tail-compressing ``arcsinh((x - loc) / (scale * factor))``.
+
+#### `class PowerScaler` — Box-Cox or Yeo-Johnson MLE power transform with optional Z-standardization.
+
+## `kalibrium.transforms.causal`
+
+Leak-free Prefix@k and Causal(+arcsinh) normalizers (arXiv:2606.09954).
+
+*Source:* `src/kalibrium/transforms/causal.py` (213 lines)
+
+### Classes
+
+#### `class CausalNormState` — Per-step causal location/scale statistics for exact leak-free inversion.
+
+#### `class CausalWindowNormalizer` — Strictly causal (past-only) or ``Prefix@k`` normalizer with optional ``arcsinh``.
+
+- `inverse_with_state(X, state, *, columns)`: Invert causal normalized predictions using an explicit :class:`CausalNormState`.
+
+## `kalibrium.transforms.johnson`
+
+Non-linear reversible Johnson S_U normalizer (NoRIN, arXiv:2605.10823).
+
+*Source:* `src/kalibrium/transforms/johnson.py` (179 lines)
+
+### Classes
+
+#### `class JohnsonSUScaler` — Backbone-adaptive non-linear reversible Johnson ``S_U`` scaler (NoRIN).
+
+### Functions
+
+- **`fit_jsu_shape_slifker_shapiro(values, *, z_quantile, min_delta, max_delta)`**: Estimate Johnson ``S_U`` shape ``(delta, eps)`` via Slifker-Shapiro quantiles.
+
+## `kalibrium.transforms.pipeline`
+
+Composable transform pipeline with reverse-order inverse transforms.
+
+*Source:* `src/kalibrium/transforms/pipeline.py` (44 lines)
+
+### Classes
+
+#### `class TransformPipeline` — Chain several :class:`BaseScaler` steps with leak-free fit & exact inverse.
+
+## `kalibrium.feature_selection`
 
 Modular, pluggable feature redundancy, importance, and causal selection.
 
-*Source:* `src/ml_tool/feature_selection/__init__.py` (55 lines)
+*Source:* `src/kalibrium/feature_selection/__init__.py` (55 lines)
 
-## `ml_tool.feature_selection.schemas`
+## `kalibrium.feature_selection.schemas`
 
-Typed result schemas for ``ml_tool.feature_selection``.
+Typed result schemas for ``kalibrium.feature_selection``.
 
-*Source:* `src/ml_tool/feature_selection/schemas.py` (89 lines)
+*Source:* `src/kalibrium/feature_selection/schemas.py` (89 lines)
 
 ### Classes
 
@@ -53,11 +163,11 @@ Typed result schemas for ``ml_tool.feature_selection``.
 
 - `to_dict()`
 
-## `ml_tool.feature_selection.redundancy`
+## `kalibrium.feature_selection.redundancy`
 
 Fast redundancy detection: Spearman, Chatterjee's xi, and hybrid clustering.
 
-*Source:* `src/ml_tool/feature_selection/redundancy.py` (442 lines)
+*Source:* `src/kalibrium/feature_selection/redundancy.py` (442 lines)
 
 ### Classes
 
@@ -72,11 +182,11 @@ Fast redundancy detection: Spearman, Chatterjee's xi, and hybrid clustering.
 - **`chatterjee_xi(x, y, *, seed)`**: Compute Chatterjee's rank correlation ``xi_n(x, y)`` (JASA 2021).
 - **`redundancy_matrix(X, *, method, max_samples, seed)`**: Compute a symmetric ``(d, d)`` similarity matrix in ``[0, 1]``.
 
-## `ml_tool.feature_selection.mrmr`
+## `kalibrium.feature_selection.mrmr`
 
 Minimum Redundancy Maximum Relevance (mRMR) selector using scikit-learn MI.
 
-*Source:* `src/ml_tool/feature_selection/mrmr.py` (171 lines)
+*Source:* `src/kalibrium/feature_selection/mrmr.py` (171 lines)
 
 ### Classes
 
@@ -85,11 +195,11 @@ Minimum Redundancy Maximum Relevance (mRMR) selector using scikit-learn MI.
 - `fit(X, y, *, feature_names)`
 - `transform(X, *, feature_names)`
 
-## `ml_tool.feature_selection.importance`
+## `kalibrium.feature_selection.importance`
 
 Model-aware global importance: grouped block permutation and optional SAGE.
 
-*Source:* `src/ml_tool/feature_selection/importance.py` (232 lines)
+*Source:* `src/kalibrium/feature_selection/importance.py` (232 lines)
 
 ### Classes
 
@@ -101,11 +211,11 @@ Model-aware global importance: grouped block permutation and optional SAGE.
 
 - `fit(X, y, *, feature_names, groups, thresh)`
 
-## `ml_tool.feature_selection.causal`
+## `kalibrium.feature_selection.causal`
 
 Lazy pluggable wrapper around ``tigramite`` PCMCI / PCMCI+ causal discovery.
 
-*Source:* `src/ml_tool/feature_selection/causal.py` (166 lines)
+*Source:* `src/kalibrium/feature_selection/causal.py` (166 lines)
 
 ### Classes
 
@@ -114,21 +224,21 @@ Lazy pluggable wrapper around ``tigramite`` PCMCI / PCMCI+ causal discovery.
 - `fit(X, *, feature_names, cond_ind_test)`
 - `parent_names()`: Return unique causal source names ordered by strongest effect.
 
-## `ml_tool.feature_selection.io`
+## `kalibrium.feature_selection.io`
 
 Native Polars 2.x and optional DuckDB frame loaders for feature selection.
 
-*Source:* `src/ml_tool/feature_selection/io.py` (91 lines)
+*Source:* `src/kalibrium/feature_selection/io.py` (91 lines)
 
 ### Functions
 
 - **`load_sample_matrix(source, feature_cols, target_col, *, max_samples, where)`**: Extract a bounded, chronologically sampled ``(X, y, names)`` tuple.
 
-## `ml_tool.feature_selection.pipeline`
+## `kalibrium.feature_selection.pipeline`
 
 Composable orchestrator chaining redundancy, mRMR, importance, and causality.
 
-*Source:* `src/ml_tool/feature_selection/pipeline.py` (154 lines)
+*Source:* `src/kalibrium/feature_selection/pipeline.py` (154 lines)
 
 ### Classes
 
@@ -136,11 +246,11 @@ Composable orchestrator chaining redundancy, mRMR, importance, and causality.
 
 - `run(X, y, *, feature_names, X_eval, y_eval, causal_X, causal_names)`
 
-## `ml_tool.timeseries`
+## `kalibrium.timeseries`
 
 Reusable time-series feature engineering primitives.
 
-*Source:* `src/ml_tool/timeseries.py` (874 lines)
+*Source:* `src/kalibrium/timeseries.py` (874 lines)
 
 ### Classes
 
@@ -154,11 +264,11 @@ Reusable time-series feature engineering primitives.
 - **`audit_feature_leakage(frame, *, time_col, target_col, feature_cols, group_cols, forbidden_prefixes, horizon)`**: Audit a feature table for common time-series leakage mistakes.
 - **`add_time_series_features(frame, *, time_col, columns, group_cols, horizon, lags, differences, pct_changes, rolli...)`**: Add leakage-safe time-series features to ``frame`` in one call.
 
-## `ml_tool.regularization`
+## `kalibrium.regularization`
 
 Anti-overfitting toolkit, CatBoost first.
 
-*Source:* `src/ml_tool/regularization.py` (1096 lines)
+*Source:* `src/kalibrium/regularization.py` (1096 lines)
 
 ### Classes
 
@@ -174,11 +284,11 @@ Anti-overfitting toolkit, CatBoost first.
 - **`adversarial_validation(train_df, test_df, cat_features, text_features, seed, top)`**: Predict "is this row from the test set?" from the features.
 - **`leakage_scan(X, y, top)`**: Rank features by how well they predict the target on their own.
 
-## `ml_tool.imbalance`
+## `kalibrium.imbalance`
 
 Class-imbalance diagnostics and remedies.
 
-*Source:* `src/ml_tool/imbalance.py` (948 lines)
+*Source:* `src/kalibrium/imbalance.py` (948 lines)
 
 ### Classes
 

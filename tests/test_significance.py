@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from kalibrium.eval import significance
-from ml_tool.significance import MultipleTestingAdjuster, PairedSignificanceTester
+from kalibrium.significance import MultipleTestingAdjuster, PairedSignificanceTester
 
 
 def test_namespace_export() -> None:

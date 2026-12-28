@@ -12,8 +12,8 @@ from datetime import date, timedelta
 import numpy as np
 import polars as pl
 import pytest
-from ml_tool.dataset import Dataset, keep_groups_together_across
-from ml_tool.splits import SplitError, fold_frame
+from kalibrium.dataset import Dataset, keep_groups_together_across
+from kalibrium.splits import SplitError, fold_frame
 
 
 def make_frame(rows: int = 300, groups: int = 30) -> pl.DataFrame:

@@ -9,18 +9,18 @@
 
 | Module | Lines | Classes | Functions | Summary |
 |---|---:|---:|---:|---|
-| `ml_tool.calibration` | 945 | 9 | 7 | Probability calibration: temperature, Platt and isotonic scaling. |
-| `ml_tool.conformal` | 1138 | 7 | 8 | Conformal prediction: split classification and split / CQR regression. |
-| `ml_tool.probabilistic` | 818 | 1 | 16 | Probabilistic forecasting: quantile models, QRA, CRPS, PIT and coverage. |
-| `ml_tool.thresholds` | 432 | 1 | 3 | Per-class multiplicative thresholds for multiclass probabilities. |
-| `ml_tool.multilabel_thresholds` | 312 | 2 | 2 | Multi-label probability calibration, threshold tuning and label hierarchy. |
-| `ml_tool.postprocess` | 240 | 1 | 0 | Composable scikit-learn style post-processing pipeline. |
+| `kalibrium.calibration` | 945 | 9 | 7 | Probability calibration: temperature, Platt and isotonic scaling. |
+| `kalibrium.conformal` | 1138 | 7 | 8 | Conformal prediction: split classification and split / CQR regression. |
+| `kalibrium.probabilistic` | 818 | 1 | 16 | Probabilistic forecasting: quantile models, QRA, CRPS, PIT and coverage. |
+| `kalibrium.thresholds` | 432 | 1 | 3 | Per-class multiplicative thresholds for multiclass probabilities. |
+| `kalibrium.multilabel_thresholds` | 312 | 2 | 2 | Multi-label probability calibration, threshold tuning and label hierarchy. |
+| `kalibrium.postprocess` | 240 | 1 | 0 | Composable scikit-learn style post-processing pipeline. |
 
-## `ml_tool.calibration`
+## `kalibrium.calibration`
 
 Probability calibration: temperature, Platt and isotonic scaling.
 
-*Source:* `src/ml_tool/calibration.py` (945 lines)
+*Source:* `src/kalibrium/calibration.py` (945 lines)
 
 ### Classes
 
@@ -68,11 +68,11 @@ Probability calibration: temperature, Platt and isotonic scaling.
 - **`calibration_report(y_true, proba, classes, n_bins, strategy)`**: One-dict calibration summary used by the CLI and the store.
 - **`beta_features(proba)`**: Return the ``[ln p, -ln(1-p)]`` design matrix per class, shape ``(n, k, 2)``.
 
-## `ml_tool.conformal`
+## `kalibrium.conformal`
 
 Conformal prediction: split classification and split / CQR regression.
 
-*Source:* `src/ml_tool/conformal.py` (1138 lines)
+*Source:* `src/kalibrium/conformal.py` (1138 lines)
 
 ### Classes
 
@@ -148,11 +148,11 @@ Conformal prediction: split classification and split / CQR regression.
 - **`interval_metrics(y, lo, hi)`**: Empirical coverage and mean width of a regression interval.
 - **`coverage_curve(proba_cal, y_cal, proba_test, y_test, classes, levels, score, randomized, seed)`**: Empirical coverage and set size over a grid of confidence levels.
 
-## `ml_tool.probabilistic`
+## `kalibrium.probabilistic`
 
 Probabilistic forecasting: quantile models, QRA, CRPS, PIT and coverage.
 
-*Source:* `src/ml_tool/probabilistic.py` (818 lines)
+*Source:* `src/kalibrium/probabilistic.py` (818 lines)
 
 ### Classes
 
@@ -181,11 +181,11 @@ Probabilistic forecasting: quantile models, QRA, CRPS, PIT and coverage.
 - **`top_k_confidence(proba, k)`**: Sum of the ``k`` largest class probabilities.
 - **`predictive_summary(proba, classes)`**: One row per observation: predicted class, confidence, margin, entropy.
 
-## `ml_tool.thresholds`
+## `kalibrium.thresholds`
 
 Per-class multiplicative thresholds for multiclass probabilities.
 
-*Source:* `src/ml_tool/thresholds.py` (432 lines)
+*Source:* `src/kalibrium/thresholds.py` (432 lines)
 
 ### Classes
 
@@ -207,11 +207,11 @@ Per-class multiplicative thresholds for multiclass probabilities.
 - **`threshold_vector(thresholds, classes)`**: Expand a threshold mapping or sequence to one positive float per class.
 - **`optimize_class_thresholds(y_true, proba, classes, metric, n_trials, bounds, seed)`**: Maximise a metric over per-class multiplicative thresholds.
 
-## `ml_tool.multilabel_thresholds`
+## `kalibrium.multilabel_thresholds`
 
 Multi-label probability calibration, threshold tuning and label hierarchy.
 
-*Source:* `src/ml_tool/multilabel_thresholds.py` (312 lines)
+*Source:* `src/kalibrium/multilabel_thresholds.py` (312 lines)
 
 ### Classes
 
@@ -238,11 +238,11 @@ Multi-label probability calibration, threshold tuning and label hierarchy.
 - **`tune_multilabel_thresholds(y_true, proba, *, grid, low, high, min_support, fallback)`**: Tune one decision threshold per label to maximise per-label F1.
 - **`apply_label_hierarchy(proba, label_names, hierarchy)`**: Clamp every child probability below its parent: ``p(child) <= p(parent)``.
 
-## `ml_tool.postprocess`
+## `kalibrium.postprocess`
 
 Composable scikit-learn style post-processing pipeline.
 
-*Source:* `src/ml_tool/postprocess.py` (240 lines)
+*Source:* `src/kalibrium/postprocess.py` (240 lines)
 
 ### Classes
 

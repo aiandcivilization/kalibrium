@@ -3,28 +3,28 @@
 > SQLite run tracking, Hugging Face Hub publishing policy, checkpoint release, Google Colab runner, and project scaffolding.
 
 - **Namespace:** `kalibrium.ops`
-- **Modules:** `10` · **Classes:** `12` · **Functions:** `54` · **Lines:** `4,637`
+- **Modules:** `10` · **Classes:** `12` · **Functions:** `54` · **Lines:** `4,660`
 
 ## Overview
 
 | Module | Lines | Classes | Functions | Summary |
 |---|---:|---:|---:|---|
-| `ml_tool.tracking` | 848 | 2 | 0 | Run tracking: runs, metrics, artifacts and checkpoints in a project store. |
-| `ml_tool.hub` | 1195 | 3 | 11 | Hugging Face Hub export and import for an ml-cli project. |
-| `ml_tool.checkpoint_publication` | 334 | 2 | 0 | Release policy for publishing one ML checkpoint to the Hugging Face Hub. |
-| `ml_tool.remote.errors` | 213 | 2 | 0 | Shared imports, constants, and exception helpers for remote Colab runs. |
-| `ml_tool.remote.driver` | 338 | 0 | 18 | Subprocess wrapper around ``gpu-cli --provider colab``. |
-| `ml_tool.remote.guards` | 192 | 1 | 5 | Entrypoint planning, dataset resolution, and confidentiality guards. |
-| `ml_tool.remote.bundle` | 274 | 1 | 5 | Wheel building, SQLite snapshotting, and tar bundle assembly. |
-| `ml_tool.remote.transfer` | 442 | 0 | 2 | Idempotent run export/import between SQLite stores. |
-| `ml_tool.remote.runner` | 664 | 1 | 12 | Remote state tracking, job polling, execution orchestration, and CLI entrypoint. |
-| `ml_tool.scaffold` | 137 | 0 | 1 | Project scaffolding: canonical layout, study files and starter source. |
+| `kalibrium.tracking` | 848 | 2 | 0 | Run tracking: runs, metrics, artifacts and checkpoints in a project store. |
+| `kalibrium.hub` | 1195 | 3 | 11 | Hugging Face Hub export and import for an kalibrium project. |
+| `kalibrium.checkpoint_publication` | 334 | 2 | 0 | Release policy for publishing one ML checkpoint to the Hugging Face Hub. |
+| `kalibrium.remote.errors` | 213 | 2 | 0 | Shared imports, constants, and exception helpers for remote Colab runs. |
+| `kalibrium.remote.driver` | 343 | 0 | 18 | Subprocess wrapper around ``gpu-cli --provider colab``. |
+| `kalibrium.remote.guards` | 197 | 1 | 5 | Entrypoint planning, dataset resolution, and confidentiality guards. |
+| `kalibrium.remote.bundle` | 279 | 1 | 5 | Wheel building, SQLite snapshotting, and tar bundle assembly. |
+| `kalibrium.remote.transfer` | 442 | 0 | 2 | Idempotent run export/import between SQLite stores. |
+| `kalibrium.remote.runner` | 672 | 1 | 12 | Remote state tracking, job polling, execution orchestration, and CLI entrypoint. |
+| `kalibrium.scaffold` | 137 | 0 | 1 | Project scaffolding: canonical layout, study files and starter source. |
 
-## `ml_tool.tracking`
+## `kalibrium.tracking`
 
 Run tracking: runs, metrics, artifacts and checkpoints in a project store.
 
-*Source:* `src/ml_tool/tracking.py` (848 lines)
+*Source:* `src/kalibrium/tracking.py` (848 lines)
 
 ### Classes
 
@@ -45,11 +45,11 @@ Run tracking: runs, metrics, artifacts and checkpoints in a project store.
 - `start_run(name, experiment, kind, config, datasets, params, seed, parent_checkpoint, notes)`: Open a new run and return its live handle.
 - `import_checkpoint(path, experiment, alias, config_path, notes)`: Register an existing legacy checkpoint folder as a finished run.
 
-## `ml_tool.hub`
+## `kalibrium.hub`
 
-Hugging Face Hub export and import for an ml-cli project.
+Hugging Face Hub export and import for an kalibrium project.
 
-*Source:* `src/ml_tool/hub.py` (1195 lines)
+*Source:* `src/kalibrium/hub.py` (1195 lines)
 
 ### Classes
 
@@ -62,7 +62,7 @@ Hugging Face Hub export and import for an ml-cli project.
 ### Functions
 
 - **`token_status()`**: Return ``(present, source)`` for the Hub token, never the value.
-- **`has_hf_token_binding()`**: Return whether `ml-cli` has an HF_TOKEN vault binding, never any secret.
+- **`has_hf_token_binding()`**: Return whether `kalibrium` has an HF_TOKEN vault binding, never any secret.
 - **`token_setup()`**: Return ``(hint, next_command)`` for a missing Hub token.
 - **`whoami()`**: Return the authenticated account, never the token.
 - **`probe()`**: Check API reachability and token status; the error body is never sliced.
@@ -73,11 +73,11 @@ Hugging Face Hub export and import for an ml-cli project.
 - **`list_repo(repo, repo_type)`**: List the datasets or checkpoints of one repository, grouped and dated.
 - **`list_tags(repo, repo_type)`**: List tags and branches of one Hugging Face Hub repository.
 
-## `ml_tool.checkpoint_publication`
+## `kalibrium.checkpoint_publication`
 
 Release policy for publishing one ML checkpoint to the Hugging Face Hub.
 
-*Source:* `src/ml_tool/checkpoint_publication.py` (334 lines)
+*Source:* `src/kalibrium/checkpoint_publication.py` (334 lines)
 
 ### Classes
 
@@ -93,11 +93,11 @@ Release policy for publishing one ML checkpoint to the Hugging Face Hub.
 - `operations(hub_module, existing_entries, run_id)`: Build Hub add/delete operations for files, manifest and optional prune.
 - `finalize_commit(api, repo_id, commit)`: Optionally squash history and return the authoritative head commit.
 
-## `ml_tool.remote.errors`
+## `kalibrium.remote.errors`
 
 Shared imports, constants, and exception helpers for remote Colab runs.
 
-*Source:* `src/ml_tool/remote/errors.py` (213 lines)
+*Source:* `src/kalibrium/remote/errors.py` (213 lines)
 
 ### Classes
 
@@ -105,11 +105,11 @@ Shared imports, constants, and exception helpers for remote Colab runs.
 
 #### `class GuardRefusedError` — The confidentiality guard refused to send client data to Google.
 
-## `ml_tool.remote.driver`
+## `kalibrium.remote.driver`
 
 Subprocess wrapper around ``gpu-cli --provider colab``.
 
-*Source:* `src/ml_tool/remote/driver.py` (338 lines)
+*Source:* `src/kalibrium/remote/driver.py` (343 lines)
 
 ### Functions
 
@@ -132,11 +132,11 @@ Subprocess wrapper around ``gpu-cli --provider colab``.
 - **`job_logs(session, name, lines)`**: Return the last lines of a job's log.
 - **`job_stop(session, name)`**: Kill a background job that overran its deadline.
 
-## `ml_tool.remote.guards`
+## `kalibrium.remote.guards`
 
 Entrypoint planning, dataset resolution, and confidentiality guards.
 
-*Source:* `src/ml_tool/remote/guards.py` (192 lines)
+*Source:* `src/kalibrium/remote/guards.py` (197 lines)
 
 ### Classes
 
@@ -152,11 +152,11 @@ Entrypoint planning, dataset resolution, and confidentiality guards.
 - **`resolve_versions(store, refs)`**: Resolve every dataset ref against the store, with a precise next command.
 - **`guard_datasets(root, versions, confirm, next_command)`**: Refuse to send client-facing data to Google unless the caller asserts otherwise.
 
-## `ml_tool.remote.bundle`
+## `kalibrium.remote.bundle`
 
 Wheel building, SQLite snapshotting, and tar bundle assembly.
 
-*Source:* `src/ml_tool/remote/bundle.py` (274 lines)
+*Source:* `src/kalibrium/remote/bundle.py` (279 lines)
 
 ### Classes
 
@@ -164,32 +164,32 @@ Wheel building, SQLite snapshotting, and tar bundle assembly.
 
 ### Functions
 
-- **`tool_dir()`**: Return the source folder of ``ml_tool`` (the wheel must be built there).
-- **`build_wheel(out_dir)`**: Build the ``ml_tool`` wheel with ``uv build`` and return it.
+- **`tool_dir()`**: Return the source folder of ``kalibrium`` (the wheel must be built there).
+- **`build_wheel(out_dir)`**: Build the ``kalibrium`` wheel with ``uv build`` and return it.
 - **`build_requirements(root)`**: Merge the project and the wheel's own runtime dependencies, deduplicated.
 - **`snapshot_sqlite(source, target)`**: Copy a live SQLite store through the backup API (WAL included).
 - **`build_bundle(store, plan, versions, workspace)`**: Assemble the project payload, the datasets, the store and the wheel.
 
-## `ml_tool.remote.transfer`
+## `kalibrium.remote.transfer`
 
 Idempotent run export/import between SQLite stores.
 
-*Source:* `src/ml_tool/remote/transfer.py` (442 lines)
+*Source:* `src/kalibrium/remote/transfer.py` (442 lines)
 
 ### Functions
 
 - **`export_run(store, run_ref, out)`**: Write one run as a portable bundle (row, metrics, refs, checkpoints, artifacts).
 - **`import_run(store, bundle)`**: Merge a run bundle into this store, idempotently, after verifying digests.
 
-## `ml_tool.remote.runner`
+## `kalibrium.remote.runner`
 
 Remote state tracking, job polling, execution orchestration, and CLI entrypoint.
 
-*Source:* `src/ml_tool/remote/runner.py` (664 lines)
+*Source:* `src/kalibrium/remote/runner.py` (672 lines)
 
 ### Classes
 
-#### `class RunOptions` — Options of ``ml-cli colab run``.
+#### `class RunOptions` — Options of ``kalibrium colab run``.
 
 ### Functions
 
@@ -206,13 +206,13 @@ Remote state tracking, job polling, execution orchestration, and CLI entrypoint.
 - **`stop(store, session)`**: Release a runtime by session name, and say whether the server let it go.
 - **`latest_run_payload(store, experiment)`**: Return the newest run of one experiment, whatever its status.
 
-## `ml_tool.scaffold`
+## `kalibrium.scaffold`
 
 Project scaffolding: canonical layout, study files and starter source.
 
-*Source:* `src/ml_tool/scaffold.py` (137 lines)
+*Source:* `src/kalibrium/scaffold.py` (137 lines)
 
 ### Functions
 
-- **`init_project(path, name, datasets, task)`**: Create the canonical ml-cli project layout.
+- **`init_project(path, name, datasets, task)`**: Create the canonical kalibrium project layout.
 

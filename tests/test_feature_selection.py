@@ -1,4 +1,4 @@
-"""Tests for ml_tool.feature_selection and its blind-spot fixes."""
+"""Tests for kalibrium.feature_selection and its blind-spot fixes."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import polars as pl
 import pytest
 from sklearn.ensemble import RandomForestRegressor
 
-from ml_tool.feature_selection import (
+from kalibrium.feature_selection import (
     FeatureAuditPipeline,
     GroupedPermutationImportance,
     MRMRSelector,
@@ -19,7 +19,7 @@ from ml_tool.feature_selection import (
     load_sample_matrix,
     redundancy_matrix,
 )
-from ml_tool.feature_selection import redundancy as red_mod
+from kalibrium.feature_selection import redundancy as red_mod
 
 
 class TestChatterjeeAndRedundancy:

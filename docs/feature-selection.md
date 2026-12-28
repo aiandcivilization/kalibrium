@@ -1,4 +1,4 @@
-# Feature Selection & Causal Audit (`ml_tool.feature_selection`)
+# Feature Selection & Causal Audit (`kalibrium.feature_selection`)
 
 Modular, class-based replacement for slow `O(d^2)` Predictive Power Score (PPS) matrices.
 
@@ -26,7 +26,7 @@ Modular, class-based replacement for slow `O(d^2)` Predictive Power Score (PPS) 
 
 ```python
 import polars as pl
-from ml_tool.feature_selection import (
+from kalibrium.feature_selection import (
     FeatureAuditPipeline,
     GroupedPermutationImportance,
     MRMRSelector,
@@ -53,9 +53,9 @@ print(report.kept_features, report.warnings)
 ## Optional extras
 
 ```bash
-uv add "ml-tool[plots]"              # Numba parallel acceleration for Chatterjee's xi
-uv add "ml-tool[feature-selection]"  # sage-importance (MIT)
-uv add "ml-tool[causal]"             # tigramite PCMCI / PCMCI+ (GPL-3)
+uv add "kalibrium[plots]"              # Numba parallel acceleration for Chatterjee's xi
+uv add "kalibrium[feature-selection]"  # sage-importance (MIT)
+uv add "kalibrium[causal]"             # tigramite PCMCI / PCMCI+ (GPL-3)
 ```
 
 ## References

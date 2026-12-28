@@ -1,40 +1,40 @@
-# CLI (`kalibrium` / `ml-cli`)
+# CLI (`kalibrium` / `kalibrium`)
 
 > Typer command slices and TOON output helpers.
 
-- **Namespace:** `kalibrium / ml-cli`
+- **Namespace:** `kalibrium`
 - **Modules:** `10` · **Classes:** `1` · **Functions:** `55` · **Lines:** `4,840`
 
 ## Overview
 
 | Module | Lines | Classes | Functions | Summary |
 |---|---:|---:|---:|---|
-| `ml_tool.cli` | 300 | 0 | 1 | Typer CLI entry point for ``ml-cli``. |
-| `ml_tool.commands.data_config` | 382 | 0 | 11 | Dataset version and YAML config version commands. |
-| `ml_tool.commands.eval_metrics` | 857 | 0 | 5 | Evaluation metrics, split reports, calibration and conformal prediction. |
-| `ml_tool.commands.hub_cmd` | 257 | 0 | 8 | Hugging Face Hub dataset and checkpoint publishing commands. |
-| `ml_tool.commands.plots` | 210 | 0 | 1 | Root ``ml-cli plot`` dispatcher command. |
-| `ml_tool.commands.plot_renderers` | 403 | 0 | 0 | Chart-rendering handlers invoked by ``ml-cli plot``. |
-| `ml_tool.commands.reports` | 575 | 0 | 8 | Diagnosis reports, interchangeable technique inspection, and inference. |
-| `ml_tool.commands.runs` | 713 | 0 | 11 | Run and checkpoint lifecycle commands (incl. remote Colab execution). |
-| `ml_tool.commands.shared` | 373 | 1 | 0 | Shared CLI helpers: TOON output, error classification, path and table validation. |
-| `ml_tool.commands.study` | 770 | 0 | 10 | Project lifecycle, experiment folders, dataset splits, migration and suggest. |
+| `kalibrium.cli` | 300 | 0 | 1 | Typer CLI entry point for ``kalibrium``. |
+| `kalibrium.commands.data_config` | 382 | 0 | 11 | Dataset version and YAML config version commands. |
+| `kalibrium.commands.eval_metrics` | 857 | 0 | 5 | Evaluation metrics, split reports, calibration and conformal prediction. |
+| `kalibrium.commands.hub_cmd` | 257 | 0 | 8 | Hugging Face Hub dataset and checkpoint publishing commands. |
+| `kalibrium.commands.plots` | 210 | 0 | 1 | Root ``kalibrium plot`` dispatcher command. |
+| `kalibrium.commands.plot_renderers` | 403 | 0 | 0 | Chart-rendering handlers invoked by ``kalibrium plot``. |
+| `kalibrium.commands.reports` | 575 | 0 | 8 | Diagnosis reports, interchangeable technique inspection, and inference. |
+| `kalibrium.commands.runs` | 713 | 0 | 11 | Run and checkpoint lifecycle commands (incl. remote Colab execution). |
+| `kalibrium.commands.shared` | 373 | 1 | 0 | Shared CLI helpers: TOON output, error classification, path and table validation. |
+| `kalibrium.commands.study` | 770 | 0 | 10 | Project lifecycle, experiment folders, dataset splits, migration and suggest. |
 
-## `ml_tool.cli`
+## `kalibrium.cli`
 
-Typer CLI entry point for ``ml-cli``.
+Typer CLI entry point for ``kalibrium``.
 
-*Source:* `src/ml_tool/cli.py` (300 lines)
+*Source:* `src/kalibrium/cli.py` (300 lines)
 
 ### Functions
 
 - **`main()`**: Run the CLI and return the process exit code.
 
-## `ml_tool.commands.data_config`
+## `kalibrium.commands.data_config`
 
 Dataset version and YAML config version commands.
 
-*Source:* `src/ml_tool/commands/data_config.py` (382 lines)
+*Source:* `src/kalibrium/commands/data_config.py` (382 lines)
 
 ### Functions
 
@@ -50,11 +50,11 @@ Dataset version and YAML config version commands.
 - **`config_diff(a_ref, b_ref)`**: Diff two configs on their flattened keys.
 - **`config_restore(checkpoint_ref, out)`**: Write the config that produced a checkpoint.
 
-## `ml_tool.commands.eval_metrics`
+## `kalibrium.commands.eval_metrics`
 
 Evaluation metrics, split reports, calibration and conformal prediction.
 
-*Source:* `src/ml_tool/commands/eval_metrics.py` (857 lines)
+*Source:* `src/kalibrium/commands/eval_metrics.py` (857 lines)
 
 ### Functions
 
@@ -64,11 +64,11 @@ Evaluation metrics, split reports, calibration and conformal prediction.
 - **`calibrate_quantile(csv, true_col, pred_col, level, n_bins, calib_frac, calib_mode, seed)`**: Fit a monotone quantile recalibrator and report before/after metrics.
 - **`conformal_report(csv, true_col, proba_cols, classes, task, lo_col, hi_col, calib_mode, levels, score, ca...)`**: Conformal coverage and set size (classification) or intervals (regression).
 
-## `ml_tool.commands.hub_cmd`
+## `kalibrium.commands.hub_cmd`
 
 Hugging Face Hub dataset and checkpoint publishing commands.
 
-*Source:* `src/ml_tool/commands/hub_cmd.py` (257 lines)
+*Source:* `src/kalibrium/commands/hub_cmd.py` (257 lines)
 
 ### Functions
 
@@ -81,27 +81,27 @@ Hugging Face Hub dataset and checkpoint publishing commands.
 - **`hub_list(repo, repo_type)`**: List datasets or checkpoints of one repository, with versions and dates.
 - **`hub_tags(repo, repo_type)`**: List tags and branches of one Hugging Face Hub repository.
 
-## `ml_tool.commands.plots`
+## `kalibrium.commands.plots`
 
-Root ``ml-cli plot`` dispatcher command.
+Root ``kalibrium plot`` dispatcher command.
 
-*Source:* `src/ml_tool/commands/plots.py` (210 lines)
+*Source:* `src/kalibrium/commands/plots.py` (210 lines)
 
 ### Functions
 
 - **`register_plot_command(app)`**: Register the ``plot`` command on ``app``.
 
-## `ml_tool.commands.plot_renderers`
+## `kalibrium.commands.plot_renderers`
 
-Chart-rendering handlers invoked by ``ml-cli plot``.
+Chart-rendering handlers invoked by ``kalibrium plot``.
 
-*Source:* `src/ml_tool/commands/plot_renderers.py` (403 lines)
+*Source:* `src/kalibrium/commands/plot_renderers.py` (403 lines)
 
-## `ml_tool.commands.reports`
+## `kalibrium.commands.reports`
 
 Diagnosis reports, interchangeable technique inspection, and inference.
 
-*Source:* `src/ml_tool/commands/reports.py` (575 lines)
+*Source:* `src/kalibrium/commands/reports.py` (575 lines)
 
 ### Functions
 
@@ -110,15 +110,15 @@ Diagnosis reports, interchangeable technique inspection, and inference.
 - **`technique_list(kind)`**: List the interchangeable techniques of the registry.
 - **`technique_probe()`**: Inspect local GPU compute capability, installed kernels (FA2/3/4, Liger, QuACK, torchao) and recommended backend.
 - **`technique_batch_size(vram_gb, model, params_b, layers, hidden_size, max_length, target_effective_batch, dtyp...)`**: Estimate optimal train/valid/eval batch sizes & gradient accumulation for GPU speed.
-- **`technique_params(target)`**: Inspect constructor parameters, types and defaults of a Python class in ml_tool.
+- **`technique_params(target)`**: Inspect constructor parameters, types and defaults of a Python class in kalibrium.
 - **`technique_show(slug, graph)`**: Show one technique: what it does, its defaults, and where the evidence lives.
 - **`register_report_root(app)`**: Register root ``overfit`` and ``predict`` commands on ``app``.
 
-## `ml_tool.commands.runs`
+## `kalibrium.commands.runs`
 
 Run and checkpoint lifecycle commands (incl. remote Colab execution).
 
-*Source:* `src/ml_tool/commands/runs.py` (713 lines)
+*Source:* `src/kalibrium/commands/runs.py` (713 lines)
 
 ### Functions
 
@@ -134,21 +134,21 @@ Run and checkpoint lifecycle commands (incl. remote Colab execution).
 - **`ckpt_alias(name, checkpoint_ref)`**: Point an alias name at a checkpoint.
 - **`ckpt_import(path, experiment, alias, config)`**: Register an existing checkpoint folder as a finished run.
 
-## `ml_tool.commands.shared`
+## `kalibrium.commands.shared`
 
 Shared CLI helpers: TOON output, error classification, path and table validation.
 
-*Source:* `src/ml_tool/commands/shared.py` (373 lines)
+*Source:* `src/kalibrium/commands/shared.py` (373 lines)
 
 ### Classes
 
 #### `class CliError` — A failure with a known origin and a known next command.
 
-## `ml_tool.commands.study`
+## `kalibrium.commands.study`
 
 Project lifecycle, experiment folders, dataset splits, migration and suggest.
 
-*Source:* `src/ml_tool/commands/study.py` (770 lines)
+*Source:* `src/kalibrium/commands/study.py` (770 lines)
 
 ### Functions
 

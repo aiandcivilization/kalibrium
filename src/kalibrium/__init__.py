@@ -1,10 +1,10 @@
 """Kalibrium — modular, domain-organized ML toolkit.
 
-Public domain namespaces (re-exporting the underlying ``ml_tool`` modules
-with zero breaking changes to legacy ``import ml_tool`` callers):
+Public domain namespaces:
 
 - ``kalibrium.data``        — datasets, YAML configs, purged splits, hashing, SQLite store
-- ``kalibrium.features``    — feature selection, time-series engineering, regularization, imbalance
+- ``kalibrium.features``    — transforms, feature selection, time-series engineering, regularization, imbalance
+- ``kalibrium.transforms``  — leak-free linear, causal, arcsinh, power, and Johnson SU scalers
 - ``kalibrium.nlp``         — text / multi-label primitives and encoder serving
 - ``kalibrium.training``    — losses, optimizers, heads/LoRA, Trainer, Numba HEBO HPO, GPU accel
 - ``kalibrium.uncertainty`` — calibration, conformal prediction, QRA, thresholds, post-processing
@@ -14,25 +14,24 @@ with zero breaking changes to legacy ``import ml_tool`` callers):
 """
 
 from kalibrium import (
-    data,
-    eval,
-    features,
-    nlp,
-    ops,
-    training,
-    uncertainty,
-    viz,
-)
-from ml_tool import (
     acceleration,
     bootstrap_stats,
     calibration,
     conformal,
+    data,
+    eval,
     evaluation,
     feature_selection,
+    features,
+    nlp,
+    ops,
     probabilistic,
     splits,
     timeseries,
+    training,
+    transforms,
+    uncertainty,
+    viz,
 )
 
 __version__ = "0.4.0"
@@ -54,6 +53,7 @@ __all__ = [
     "splits",
     "timeseries",
     "training",
+    "transforms",
     "uncertainty",
     "viz",
 ]

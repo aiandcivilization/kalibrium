@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# CLI & TOON output (`ml-cli`). Kept opt-in so production scoring stays slim.
+# CLI & TOON output (`kalibrium`). Kept opt-in so production scoring stays slim.
 cli = [
     "python-toon>=0.1.3",
     "typer>=0.12",
@@ -50,7 +50,7 @@ feature-selection = ["sage-importance>=0.0.6"]
 causal = ["tigramite>=6.0.0.0"]
 # Optional documentation site (MkDocs Material for GitHub Pages).
 docs = ["mkdocs>=1.6", "mkdocs-material>=9.6"]
-# Everything non-PyTorch for workstations and `ml-cli` runners.
+# Everything non-PyTorch for workstations and `kalibrium` runners.
 all = [
     "huggingface_hub>=0.30",
     "matplotlib>=3.8",
@@ -65,8 +65,7 @@ Repository = "https://github.com/aiandcivilization/kalibrium"
 Documentation = "https://aiandcivilization.github.io/kalibrium/"
 
 [project.scripts]
-kalibrium = "ml_tool.cli:main"
-ml-cli = "ml_tool.cli:main"
+kalibrium = "kalibrium.cli:main"
 
 [dependency-groups]
 dev = [
@@ -83,4 +82,4 @@ where = ["src"]
 [tool.setuptools.package-data]
 # Built wheels must ship schema SQL, project templates (including .gitignore),
 # Inter fonts, vendor licences and the bundled store schema.
-ml_tool = ["sql/*.sql", "templates/**/*", "templates/.gitignore", "fonts/*.ttf", "fonts/OFL.txt", "vendor/**/LICENSE"]
+kalibrium = ["sql/*.sql", "templates/**/*", "templates/.gitignore", "fonts/*.ttf", "fonts/OFL.txt", "vendor/**/LICENSE"]

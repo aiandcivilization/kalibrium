@@ -1,4 +1,4 @@
-"""Regression tests for the ml-cli self-improvement pass.
+"""Regression tests for the kalibrium self-improvement pass.
 
 These cover the two deterministic defects found by the audit (a misleading
 missing-Hub-token error, and phantom commands in ``suggest``) and the additive
@@ -11,22 +11,22 @@ from __future__ import annotations
 import numpy as np
 import polars as pl
 import pytest
-from ml_tool import hub as hub_ops
-from ml_tool.bootstrap_stats import (
+from kalibrium import hub as hub_ops
+from kalibrium.bootstrap_stats import (
     bootstrap_ci,
     confusion_from_split,
     metrics_from_confusion,
 )
-from ml_tool.cli import COMMAND_GROUPS, app
-from ml_tool.commands.shared import CliError, _hub_call
-from ml_tool.hub import (
+from kalibrium.cli import COMMAND_GROUPS, app
+from kalibrium.commands.shared import CliError, _hub_call
+from kalibrium.hub import (
     TOKEN_BIND_COMMAND,
     TOKEN_EXPORT_COMMAND,
     TOKEN_LOGIN_COMMAND,
     TOKEN_RUN_COMMAND,
     has_hf_token_binding,
 )
-from ml_tool.metrics import classification_metrics
+from kalibrium.metrics import classification_metrics
 
 
 class LocalTokenNotFoundError(RuntimeError):
@@ -77,7 +77,7 @@ def test_has_hf_token_binding_parses_names_only(
         header
         + "rows[2]{tool,variable,item,field}:\n"
         + "  other-cli,API_KEY,other/key,API_KEY\n"
-        + "  ml-cli,HF_TOKEN,services/huggingface/token,HF_TOKEN\n"
+        + "  kalibrium,HF_TOKEN,services/huggingface/token,HF_TOKEN\n"
     )
     without_binding = (
         header
@@ -184,7 +184,7 @@ def test_confusion_from_split_reads_the_real_writer_format(tmp_path) -> None:
 
 def test_c_adamw_technique_is_registered_and_lazy() -> None:
     """``c-adamw`` appears in the registry and describes upstream C-Optim without torch."""
-    from ml_tool import techniques
+    from kalibrium import techniques
 
     slugs = [tech.slug for tech in techniques.list_techniques("optimizer")]
     assert "c-adamw" in slugs
@@ -202,7 +202,7 @@ def test_build_c_adamw_delegates_to_vendored_c_optim(
     import sys
     import types
 
-    from ml_tool import technique_optimizers, techniques
+    from kalibrium import technique_optimizers, techniques
 
     class FakeParam:
         def __init__(self, ndim: int) -> None:
@@ -225,11 +225,11 @@ def test_build_c_adamw_delegates_to_vendored_c_optim(
             captured["kwargs"] = kwargs
 
     fake_torch = types.ModuleType("torch")
-    fake_c_adamw_mod = types.ModuleType("ml_tool.vendor.c_optim.c_adamw")
+    fake_c_adamw_mod = types.ModuleType("kalibrium.vendor.c_optim.c_adamw")
     fake_c_adamw_mod.AdamW = StubCOptimAdamW  # type: ignore[attr-defined]
 
     monkeypatch.setitem(sys.modules, "torch", fake_torch)
-    monkeypatch.setitem(sys.modules, "ml_tool.vendor.c_optim.c_adamw", fake_c_adamw_mod)
+    monkeypatch.setitem(sys.modules, "kalibrium.vendor.c_optim.c_adamw", fake_c_adamw_mod)
 
     opt = techniques.build_optimizer("c-adamw", FakeModel(), lr=3e-5)
     assert isinstance(opt, StubCOptimAdamW)

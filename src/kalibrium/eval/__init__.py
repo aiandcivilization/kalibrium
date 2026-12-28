@@ -1,6 +1,6 @@
 """Evaluation, metrics, bootstrap confidence intervals, and cascade benchmarks."""
 
-from ml_tool import (
+from kalibrium import (
     bootstrap_stats,
     evaluation,
     metrics,

@@ -3,31 +3,31 @@
 > Multi-label PyTorch losses, SOTA optimizers, classification/ordinal/regression heads, PEFT LoRA, HF Trainer helpers, Numba-accelerated HEBO HPO, early stopping, and GPU auto-detection.
 
 - **Namespace:** `kalibrium.training`
-- **Modules:** `13` · **Classes:** `15` · **Functions:** `93` · **Lines:** `8,271`
+- **Modules:** `13` · **Classes:** `15` · **Functions:** `93` · **Lines:** `8,325`
 
 ## Overview
 
 | Module | Lines | Classes | Functions | Summary |
 |---|---:|---:|---:|---|
-| `ml_tool.techniques` | 1059 | 1 | 26 | Modular training techniques: losses, fine-tuning modes, heads, regularisers and thresholds. |
-| `ml_tool.technique_losses` | 825 | 0 | 15 | PyTorch multi-label loss implementations and factories. |
-| `ml_tool.technique_optimizers` | 651 | 0 | 8 | PyTorch SOTA optimizer implementations and factories for ``ml-cli``. |
-| `ml_tool.technique_modules` | 632 | 0 | 20 | PyTorch classification, ordinal & regression heads, PEFT LoRA wrappers and regularisers. |
-| `ml_tool.technique_trainer` | 703 | 3 | 8 | Hugging Face Trainer integration helpers for :mod:`ml_tool.techniques`. |
-| `ml_tool.hpo._base` | 71 | 0 | 0 | Shared types, optional Numba/SciPy bindings, and constants for HPO. |
-| `ml_tool.hpo.kernels_numba` | 1304 | 0 | 0 | Numba-accelerated math, GP kernel, and NSGA-II MACE primitives. |
-| `ml_tool.hpo.space` | 86 | 2 | 0 | Hyperparameter specification and normalised search space. |
-| `ml_tool.hpo.math_utils` | 561 | 0 | 1 | Pure-NumPy GP kernels, input/output warping, and NSGA-II fallbacks. |
-| `ml_tool.hpo.gp` | 300 | 0 | 0 | Anisotropic ARD Matern-5/2 + linear kernel Gaussian Process surrogate. |
-| `ml_tool.hpo.optimizer` | 654 | 1 | 3 | HEBO optimizer, paired CRN LCB objective, and seed-grouped CV. |
-| `ml_tool.early_stopping` | 314 | 3 | 4 | Framework-free early stopping following Lightning's evaluation order. |
-| `ml_tool.acceleration` | 1111 | 5 | 8 | Modular GPU attention, kernel, quantization and torch.compile helpers. |
+| `kalibrium.techniques` | 1059 | 1 | 26 | Modular training techniques: losses, fine-tuning modes, heads, regularisers and thresholds. |
+| `kalibrium.technique_losses` | 825 | 0 | 15 | PyTorch multi-label loss implementations and factories. |
+| `kalibrium.technique_optimizers` | 651 | 0 | 8 | PyTorch SOTA optimizer implementations and factories for ``kalibrium``. |
+| `kalibrium.technique_modules` | 632 | 0 | 20 | PyTorch classification, ordinal & regression heads, PEFT LoRA wrappers and regularisers. |
+| `kalibrium.technique_trainer` | 703 | 3 | 8 | Hugging Face Trainer integration helpers for :mod:`kalibrium.techniques`. |
+| `kalibrium.hpo._base` | 71 | 0 | 0 | Shared types, optional Numba/SciPy bindings, and constants for HPO. |
+| `kalibrium.hpo.kernels_numba` | 1304 | 0 | 0 | Numba-accelerated math, GP kernel, and NSGA-II MACE primitives. |
+| `kalibrium.hpo.space` | 86 | 2 | 0 | Hyperparameter specification and normalised search space. |
+| `kalibrium.hpo.math_utils` | 565 | 0 | 1 | Pure-NumPy GP kernels, input/output warping, and NSGA-II fallbacks. |
+| `kalibrium.hpo.gp` | 310 | 0 | 0 | Anisotropic ARD Matern-5/2 + linear kernel Gaussian Process surrogate. |
+| `kalibrium.hpo.optimizer` | 694 | 1 | 3 | HEBO optimizer, paired CRN LCB objective, and seed-grouped CV. |
+| `kalibrium.early_stopping` | 314 | 3 | 4 | Framework-free early stopping following Lightning's evaluation order. |
+| `kalibrium.acceleration` | 1111 | 5 | 8 | Modular GPU attention, kernel, quantization and torch.compile helpers. |
 
-## `ml_tool.techniques`
+## `kalibrium.techniques`
 
 Modular training techniques: losses, fine-tuning modes, heads, regularisers and thresholds.
 
-*Source:* `src/ml_tool/techniques.py` (1059 lines)
+*Source:* `src/kalibrium/techniques.py` (1059 lines)
 
 ### Classes
 
@@ -57,18 +57,18 @@ Modular training techniques: losses, fine-tuning modes, heads, regularisers and 
 - **`build_training_arguments(training_args_cls, **kwargs)`**: Build ``TrainingArguments`` safely across ``transformers`` 4.x and 5.x.
 - **`make_technique_trainer_class(base_cls)`**: Return a composable ``Trainer`` subclass with eval and technique mixins.
 - **`scale_adam_beta2_for_batch_size(base_beta2, *, base_batch_size, target_batch_size)`**: Scale AdamW beta2 to keep token half-life constant across batch sizes.
-- **`build_technique_trainer(*, model, args, criterion, train_dataset, eval_dataset, data_collator, tokenizer, compu...)`**: Build a Hugging Face ``Trainer`` wired with ``ml_tool.techniques``.
+- **`build_technique_trainer(*, model, args, criterion, train_dataset, eval_dataset, data_collator, tokenizer, compu...)`**: Build a Hugging Face ``Trainer`` wired with ``kalibrium.techniques``.
 - **`build_hpo_optimizer(slug, params, **kwargs)`**: Return a pure-NumPy HPO optimizer (e.g. ``hebo``), merged over defaults.
 - **`resolve_attention_backend(backend, *, fallback, use_kernels_hub)`**: Resolve an attention backend identifier cleanly without importing torch eagerly.
 - **`recommend_batch_schedule(model_or_config, *, vram_gb, max_length, target_effective_batch_size, dtype, quantizati...)`**: Estimate optimal physical & effective :class:`BatchScheduleConfig` for a GPU.
 - **`inspect_class_params(target)`**: Extract constructor parameters, type hints, defaults and docs from a class or instance.
-- **`list_inspectable_classes()`**: Map public ``ml_tool`` class names to ``(module, attr)`` pairs.
+- **`list_inspectable_classes()`**: Map public ``kalibrium`` class names to ``(module, attr)`` pairs.
 
-## `ml_tool.technique_losses`
+## `kalibrium.technique_losses`
 
 PyTorch multi-label loss implementations and factories.
 
-*Source:* `src/ml_tool/technique_losses.py` (825 lines)
+*Source:* `src/kalibrium/technique_losses.py` (825 lines)
 
 ### Functions
 
@@ -88,11 +88,11 @@ PyTorch multi-label loss implementations and factories.
 - **`build_rps_loss(*, num_classes, min_label, reduction)`**: Differentiable Ranked Probability Score loss on K ordered logits (arXiv:2606.24959).
 - **`build_loss(slug, **params)`**: Instantiate the torch loss module for ``slug``.
 
-## `ml_tool.technique_optimizers`
+## `kalibrium.technique_optimizers`
 
-PyTorch SOTA optimizer implementations and factories for ``ml-cli``.
+PyTorch SOTA optimizer implementations and factories for ``kalibrium``.
 
-*Source:* `src/ml_tool/technique_optimizers.py` (651 lines)
+*Source:* `src/kalibrium/technique_optimizers.py` (651 lines)
 
 ### Functions
 
@@ -105,11 +105,11 @@ PyTorch SOTA optimizer implementations and factories for ``ml-cli``.
 - **`build_soap_optimizer(model_or_params, *, lr, weight_decay, betas, eps, precondition_frequency, max_precond_dim)`**: SOAP: Adam in Shampoo's Kronecker eigenbasis (Vyas et al. 2024, arXiv:2409.11321).
 - **`build_optimizer(slug, model_or_params, **params)`**: Build a SOTA PyTorch optimizer for ``slug`` with proper decay parameter grouping.
 
-## `ml_tool.technique_modules`
+## `kalibrium.technique_modules`
 
 PyTorch classification, ordinal & regression heads, PEFT LoRA wrappers and regularisers.
 
-*Source:* `src/ml_tool/technique_modules.py` (632 lines)
+*Source:* `src/kalibrium/technique_modules.py` (632 lines)
 
 ### Functions
 
@@ -134,11 +134,11 @@ PyTorch classification, ordinal & regression heads, PEFT LoRA wrappers and regul
 - **`rdrop_kl_loss(logits_a, logits_b, *, mode)`**: Symmetric KL divergence between two dropout passes (Wu et al. 2021, arXiv:2106.14448 Eq. 2 & 4).
 - **`build_regularizer(slug, **params)`**: Return a callable regulariser object for ``slug``.
 
-## `ml_tool.technique_trainer`
+## `kalibrium.technique_trainer`
 
-Hugging Face Trainer integration helpers for :mod:`ml_tool.techniques`.
+Hugging Face Trainer integration helpers for :mod:`kalibrium.techniques`.
 
-*Source:* `src/ml_tool/technique_trainer.py` (703 lines)
+*Source:* `src/kalibrium/technique_trainer.py` (703 lines)
 
 ### Classes
 
@@ -156,7 +156,7 @@ Hugging Face Trainer integration helpers for :mod:`ml_tool.techniques`.
 - `evaluate_valid(eval_dataset, *, batch_size, metric_key_prefix)`: Run validation explicitly with ``valid_batch_size`` or an override.
 - `predict_ordered(test_dataset, *, batch_size, sort_by_length, ignore_keys)`: Run inference using ``eval_batch_size`` and length-bucketed padding.
 
-#### `class TechniqueLossMixin` — Composable Trainer mixin wiring ``ml_tool`` losses, R-Drop and Hybrid MSC.
+#### `class TechniqueLossMixin` — Composable Trainer mixin wiring ``kalibrium`` losses, R-Drop and Hybrid MSC.
 
 - `compute_loss(model, inputs, return_outputs, **kwargs)`
 
@@ -169,25 +169,25 @@ Hugging Face Trainer integration helpers for :mod:`ml_tool.techniques`.
 - **`pool_last_hidden(outputs, attention_mask)`**: Attention-masked mean pooling over ``outputs.hidden_states[-1]``.
 - **`schedule_free_callbacks(optimizer)`**: Return HF ``TrainerCallback`` instances when ``optimizer`` uses train/eval modes.
 - **`make_technique_trainer_class(base_cls)`**: Return a concrete ``Trainer`` subclass combining eval & technique mixins.
-- **`build_technique_trainer(*, model, args, criterion, train_dataset, eval_dataset, data_collator, tokenizer, compu...)`**: Build a Hugging Face ``Trainer`` wired with ``ml_tool.techniques``.
+- **`build_technique_trainer(*, model, args, criterion, train_dataset, eval_dataset, data_collator, tokenizer, compu...)`**: Build a Hugging Face ``Trainer`` wired with ``kalibrium.techniques``.
 
-## `ml_tool.hpo._base`
+## `kalibrium.hpo._base`
 
 Shared types, optional Numba/SciPy bindings, and constants for HPO.
 
-*Source:* `src/ml_tool/hpo/_base.py` (71 lines)
+*Source:* `src/kalibrium/hpo/_base.py` (71 lines)
 
-## `ml_tool.hpo.kernels_numba`
+## `kalibrium.hpo.kernels_numba`
 
 Numba-accelerated math, GP kernel, and NSGA-II MACE primitives.
 
-*Source:* `src/ml_tool/hpo/kernels_numba.py` (1304 lines)
+*Source:* `src/kalibrium/hpo/kernels_numba.py` (1304 lines)
 
-## `ml_tool.hpo.space`
+## `kalibrium.hpo.space`
 
 Hyperparameter specification and normalised search space.
 
-*Source:* `src/ml_tool/hpo/space.py` (86 lines)
+*Source:* `src/kalibrium/hpo/space.py` (86 lines)
 
 ### Classes
 
@@ -204,27 +204,27 @@ Hyperparameter specification and normalised search space.
 - `decode(u)`
 - `decode_batch(U)`
 
-## `ml_tool.hpo.math_utils`
+## `kalibrium.hpo.math_utils`
 
 Pure-NumPy GP kernels, input/output warping, and NSGA-II fallbacks.
 
-*Source:* `src/ml_tool/hpo/math_utils.py` (561 lines)
+*Source:* `src/kalibrium/hpo/math_utils.py` (565 lines)
 
 ### Functions
 
 - **`rank_gaussian_warp(y, *, winsor_upper_quantile, blend_rank, rank_blend)`**: Winsorise upper outliers and apply magnitude-preserving power + light rank warping.
 
-## `ml_tool.hpo.gp`
+## `kalibrium.hpo.gp`
 
 Anisotropic ARD Matern-5/2 + linear kernel Gaussian Process surrogate.
 
-*Source:* `src/ml_tool/hpo/gp.py` (300 lines)
+*Source:* `src/kalibrium/hpo/gp.py` (310 lines)
 
-## `ml_tool.hpo.optimizer`
+## `kalibrium.hpo.optimizer`
 
 HEBO optimizer, paired CRN LCB objective, and seed-grouped CV.
 
-*Source:* `src/ml_tool/hpo/optimizer.py` (654 lines)
+*Source:* `src/kalibrium/hpo/optimizer.py` (694 lines)
 
 ### Classes
 
@@ -232,7 +232,7 @@ HEBO optimizer, paired CRN LCB objective, and seed-grouped CV.
 
 - `tell(configs, scores)`: Record observed evaluation scores (lower is better).
 - `n_observations()`
-- `best()`: Return ``(best_config, best_score)`` among all observed evaluations.
+- `best()`: Return ``(best_config, best_score)`` among finite observed evaluations.
 - `best_config()`: Return the best observed hyperparameter configuration.
 - `best_score()`: Return the lowest observed objective score.
 - `ask(n)`: Suggest ``n`` promising configurations in native parameter space.
@@ -243,11 +243,11 @@ HEBO optimizer, paired CRN LCB objective, and seed-grouped CV.
 - **`seed_grouped_cv(score_matrix, baseline_scores, *, n_folds, kappa)`**: Evaluate Out-Of-Fold seed CV over an ``(n_candidates, n_seeds)`` evaluation matrix.
 - **`build_hebo_optimizer(params, **kwargs)`**: Build a Numba/NumPy :class:`HEBOOptimizer` from :class:`HpoParam` or dict specs.
 
-## `ml_tool.early_stopping`
+## `kalibrium.early_stopping`
 
 Framework-free early stopping following Lightning's evaluation order.
 
-*Source:* `src/ml_tool/early_stopping.py` (314 lines)
+*Source:* `src/kalibrium/early_stopping.py` (314 lines)
 
 ### Classes
 
@@ -268,11 +268,11 @@ Framework-free early stopping following Lightning's evaluation order.
 - **`lightgbm_early_stopping_params(cfg)`**: Map the config block to LightGBM ``fit``/``train`` kwargs.
 - **`xgboost_early_stopping_params(cfg)`**: Map the config block to XGBoost ``fit`` kwargs.
 
-## `ml_tool.acceleration`
+## `kalibrium.acceleration`
 
 Modular GPU attention, kernel, quantization and torch.compile helpers.
 
-*Source:* `src/ml_tool/acceleration.py` (1111 lines)
+*Source:* `src/kalibrium/acceleration.py` (1111 lines)
 
 ### Classes
 
