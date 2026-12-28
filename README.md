@@ -42,14 +42,9 @@ flowchart LR
 
 | Path | Responsibility |
 |---|---|
-| `src/kalibrium/` | Public `kalibrium` facade (backward-compatible with `ml_tool`) |
-| `src/ml_tool/feature_selection/` | 3-stage pipeline: `RedundancyPruner` (Spearman + Numba Chatterjee's ξ), `MRMRSelector`, `GroupedPermutationImportance`, lazy `SageImportanceAdapter` & `TigramiteCausalSelector`, Polars/DuckDB loader |
-| `src/ml_tool/timeseries.py` | Leakage-aware `TimeSeriesFeatureSpec` (lags, rolling, expanding, EWMA, calendar, Fourier) + leakage audit |
-| `src/ml_tool/acceleration.py` | Zero-crash `hardware_capabilities()` (`cuda` / `mps` / `cpu`, VRAM, BF16/FP8, `numba`/`polars`/`duckdb`) |
-| `src/ml_tool/calibration.py` · `conformal.py` · `probabilistic.py` | Probability calibration, split/CQR conformal intervals, quantile crossing repair, QRA |
-| `src/ml_tool/splits.py` · `evaluation.py` · `bootstrap_stats.py` | Purged temporal splits, metric bundles, paired bootstrap SE |
-| `src/ml_tool/commands/` · `cli.py` | Optional `kalibrium` / `ml-cli` Typer interface (TOON output) |
-| `scripts/generate_docs.py` | AST generator for `docs/api-reference.md` and `llms.txt` |
+| `src/kalibrium/` | **8 clean domain namespaces** (`data`, `features`, `nlp`, `training`, `uncertainty`, `eval`, `viz`, `ops`), backward-compatible with `ml_tool` |
+| `src/ml_tool/` | Core implementation modules (50+ modules across 41k+ lines — see [Architecture Audit](docs/architecture-audit.md)) |
+| `scripts/generate_docs.py` | AST generator producing 9 per-domain pages under `docs/domains/`, `docs/api-reference.md`, and `llms.txt` |
 | `mkdocs.yml` · `.github/workflows/docs.yml` | MkDocs Material site deployed automatically to GitHub Pages |
 
 ---
@@ -107,11 +102,11 @@ print(report.kept_features)
 
 ## 🧩 Core Capabilities
 
-- **Feature Selection & Causality**: Numba-parallel Chatterjee's ξ (`O(n log n)` non-monotonic redundancy, 16.4× faster than pure NumPy), GPL-free mRMR, cluster-grouped block permutation importance for any loss (Winkler, pinball, MAE), optional SAGE & PCMCI adapters.
-- **Time-Series Engineering**: Strict `t - horizon` feature specs with leakage auditing.
-- **Uncertainty & Evaluation**: Calibration, CQR conformal intervals, quantile averaging, purged splits, paired bootstrap standard errors.
-- **Hardware Probing**: Automatic `cuda` / `mps` / `cpu` detection and VRAM-based batch-size estimation.
-- **Study Tracking (`kalibrium` / `ml-cli`)**: SQLite-backed dataset/config versioning, runs, checkpoints, and reproducible comparisons.
+- **NLP & Encoder Serving** (`kalibrium.nlp`): text/multi-label primitives, label hierarchies, inference pipelines.
+- **Training, Losses & HPO** (`kalibrium.training`): multi-label PyTorch losses, SOTA optimizers, classification/ordinal/regression heads, PEFT LoRA, HF Trainer helpers, Numba-accelerated HEBO HPO, GPU probing.
+- **Feature Selection & Time Series** (`kalibrium.features`): Numba-parallel Chatterjee's ξ (16.4× faster than pure NumPy), GPL-free mRMR, grouped block permutation importance, lazy SAGE & PCMCI, strict `t - horizon` features.
+- **Uncertainty & Evaluation** (`kalibrium.uncertainty`, `kalibrium.eval`): calibration, CQR conformal intervals, QRA, thresholds, purged splits, paired bootstrap SE, cascade benchmarks.
+- **Visualization & MLOps** (`kalibrium.viz`, `kalibrium.ops`): editorial matplotlib charts, tracking, Hub publishing, Colab runner.
 
 ---
 
@@ -130,9 +125,9 @@ uv run --extra docs mkdocs serve  # preview docs site locally
 
 | Document | Description |
 |---|---|
-| **[Live Docs Site (GitHub Pages)](https://aiandcivilization.github.io/kalibrium/)** | Searchable MkDocs Material site (dark/light mode, Mermaid diagrams) |
-| [`docs/feature-selection.md`](docs/feature-selection.md) | 3-stage feature selection pipeline, blind-spot fixes, Polars/DuckDB loading, references |
-| [`docs/api-reference.md`](docs/api-reference.md) | Auto-generated API reference for every module, class, and function |
-| [`llms.txt`](llms.txt) | Compact machine-readable index for AI agents |
-| [`AGENTS.md`](AGENTS.md) | Repository conventions for coding agents |
+| **[Live Docs Site (GitHub Pages)](https://aiandcivilization.github.io/kalibrium/)** | Full 9-domain searchable MkDocs Material site (dark/light mode, Mermaid) |
+| [`docs/api-reference.md`](docs/api-reference.md) | Master index linking all 9 auto-generated domain pages (`docs/domains/*.md`) |
+| [`docs/architecture-audit.md`](docs/architecture-audit.md) | Critical modularity review (files > 1,500 lines & refactoring roadmap) |
+| [`docs/feature-selection.md`](docs/feature-selection.md) | 3-stage feature selection pipeline, blind-spot fixes, Polars/DuckDB loading |
+| [`llms.txt`](llms.txt) · [`AGENTS.md`](AGENTS.md) | Complete machine-readable index and conventions for AI agents |
 | [`LICENSE`](LICENSE) | MIT License |

@@ -1,9 +1,10 @@
-"""Generate Markdown API documentation and ``llms.txt`` directly from source AST.
+"""Generate complete multi-page MkDocs documentation and ``llms.txt`` from source AST.
 
 Produces:
-- ``docs/api-reference.md`` — human-friendly GitHub reference of every module,
-  public class, and public function under ``src/ml_tool/``.
-- ``llms.txt`` — compact agent-readable index of modules and entry points.
+- ``docs/domains/<domain>.md`` — one page per domain namespace with EVERY
+  public class, method, function, signature, and docstring summary.
+- ``docs/api-reference.md`` — master index linking all domain pages.
+- ``llms.txt`` — compact agent-readable index of all domains and symbols.
 """
 
 from __future__ import annotations
@@ -14,6 +15,120 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SRC_DIR = ROOT / "src" / "ml_tool"
 DOCS_DIR = ROOT / "docs"
+DOMAINS_DIR = DOCS_DIR / "domains"
+
+DOMAINS: list[tuple[str, str, str, list[str]]] = [
+    (
+        "data",
+        "Data & Splits",
+        "Datasets, YAML configs, purged chronological splits, hashing, SQLite store, and ontology.",
+        [
+            "dataset",
+            "datasets",
+            "configs",
+            "splits",
+            "hashing",
+            "store",
+            "ontology",
+            "layout",
+            "migrate",
+        ],
+    ),
+    (
+        "features",
+        "Features & Time Series",
+        "Feature selection (Chatterjee xi, mRMR, grouped permutation, SAGE, PCMCI), time-series engineering, regularization, and class imbalance.",
+        [
+            "feature_selection/__init__",
+            "feature_selection/schemas",
+            "feature_selection/redundancy",
+            "feature_selection/mrmr",
+            "feature_selection/importance",
+            "feature_selection/causal",
+            "feature_selection/io",
+            "feature_selection/pipeline",
+            "timeseries",
+            "regularization",
+            "imbalance",
+        ],
+    ),
+    (
+        "nlp",
+        "NLP & Serving",
+        "Text and multi-label NLP primitives, label hierarchies, and trained encoder inference.",
+        ["nlp", "serving"],
+    ),
+    (
+        "training",
+        "Training, Losses & HPO",
+        "Multi-label PyTorch losses, SOTA optimizers, classification/ordinal/regression heads, PEFT LoRA, HF Trainer helpers, Numba-accelerated HEBO HPO, early stopping, and GPU auto-detection.",
+        [
+            "techniques",
+            "technique_losses",
+            "technique_optimizers",
+            "technique_modules",
+            "technique_trainer",
+            "technique_hpo",
+            "early_stopping",
+            "acceleration",
+        ],
+    ),
+    (
+        "uncertainty",
+        "Calibration & Conformal",
+        "Probability calibration (temperature, Platt, isotonic), split & CQR conformal prediction, quantile regression averaging (QRA), thresholds, and post-processing pipelines.",
+        [
+            "calibration",
+            "conformal",
+            "probabilistic",
+            "thresholds",
+            "multilabel_thresholds",
+            "postprocess",
+        ],
+    ),
+    (
+        "eval",
+        "Evaluation & Metrics",
+        "Classification, ordinal, regression, and probabilistic metrics, paired bootstrap confidence intervals, and multi-stage cascade benchmarking.",
+        ["evaluation", "metrics", "bootstrap_stats", "pipeline_benchmark"],
+    ),
+    (
+        "viz",
+        "Visualization",
+        "Editorial matplotlib style engine, static study charts, imbalance/overfitting/probabilistic diagnostic plots, cascade charts, and galleries.",
+        [
+            "plot_style",
+            "plots",
+            "plots_ml",
+            "plots_pipeline",
+            "plots_gallery",
+            "plots_ml_gallery",
+        ],
+    ),
+    (
+        "ops",
+        "Tracking, Hub & Remote",
+        "SQLite run tracking, Hugging Face Hub publishing policy, checkpoint release, Google Colab runner, and project scaffolding.",
+        ["tracking", "hub", "checkpoint_publication", "remote_colab", "scaffold"],
+    ),
+    (
+        "cli",
+        "CLI (`kalibrium` / `ml-cli`)",
+        "Typer command slices and TOON output helpers.",
+        [
+            "cli",
+            "commands/data_config",
+            "commands/eval_metrics",
+            "commands/hub_cmd",
+            "commands/plots",
+            "commands/plot_renderers",
+            "commands/reports",
+            "commands/runs",
+            "commands/shared",
+            "commands/study",
+        ],
+    ),
+]
 
 
 def _first_line(doc: str | None) -> str:
@@ -26,128 +141,191 @@ def _first_line(doc: str | None) -> str:
     return ""
 
 
-def _parse_module(path: Path) -> dict[str, object]:
-    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    rel = path.relative_to(ROOT / "src").as_posix()
-    mod_name = rel.removesuffix(".py").replace("/", ".")
+def _fmt_args(args: ast.arguments) -> str:
+    parts: list[str] = []
+    for a in args.posonlyargs:
+        parts.append(a.arg)
+    if args.posonlyargs:
+        parts.append("/")
+    for a in args.args:
+        if a.arg not in ("self", "cls"):
+            parts.append(a.arg)
+    if args.vararg:
+        parts.append(f"*{args.vararg.arg}")
+    elif args.kwonlyargs:
+        parts.append("*")
+    for a in args.kwonlyargs:
+        parts.append(a.arg)
+    if args.kwarg:
+        parts.append(f"**{args.kwarg.arg}")
+    text = ", ".join(parts)
+    return text if len(text) <= 90 else text[:87] + "..."
+
+
+def _parse_module(rel_stem: str) -> dict[str, object] | None:
+    path = SRC_DIR / f"{rel_stem}.py"
+    if not path.is_file():
+        return None
+    source = path.read_text(encoding="utf-8")
+    tree = ast.parse(source, filename=str(path))
+    line_count = len(source.splitlines())
+    mod_name = f"ml_tool.{rel_stem.replace('/', '.')}"
     if mod_name.endswith(".__init__"):
         mod_name = mod_name.removesuffix(".__init__")
-    summary = _first_line(ast.get_docstring(tree))
-    classes: list[tuple[str, str, list[str]]] = []
-    funcs: list[tuple[str, str]] = []
+
+    classes: list[dict[str, object]] = []
+    funcs: list[tuple[str, str, str]] = []
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and not node.name.startswith("_"):
-            methods = [
-                m.name
-                for m in node.body
-                if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))
-                and not m.name.startswith("_")
-            ]
-            classes.append((node.name, _first_line(ast.get_docstring(node)), methods))
+            methods: list[tuple[str, str, str]] = []
+            for m in node.body:
+                if isinstance(
+                    m, (ast.FunctionDef, ast.AsyncFunctionDef)
+                ) and not m.name.startswith("_"):
+                    methods.append(
+                        (m.name, _fmt_args(m.args), _first_line(ast.get_docstring(m)))
+                    )
+            classes.append(
+                {
+                    "name": node.name,
+                    "doc": _first_line(ast.get_docstring(node)),
+                    "methods": methods,
+                }
+            )
         elif isinstance(
             node, (ast.FunctionDef, ast.AsyncFunctionDef)
         ) and not node.name.startswith("_"):
-            funcs.append((node.name, _first_line(ast.get_docstring(node))))
+            funcs.append(
+                (node.name, _fmt_args(node.args), _first_line(ast.get_docstring(node)))
+            )
     return {
         "module": mod_name,
         "path": path.relative_to(ROOT).as_posix(),
-        "summary": summary,
+        "lines": line_count,
+        "doc": _first_line(ast.get_docstring(tree)),
         "classes": classes,
         "functions": funcs,
     }
 
 
-def build_docs() -> tuple[str, str]:
-    files = sorted(
-        p
-        for p in SRC_DIR.rglob("*.py")
-        if "__pycache__" not in p.parts
-        and "vendor" not in p.parts
-        and "templates" not in p.parts
-        and not p.name.startswith("_")
-    )
-    modules = [_parse_module(p) for p in files]
+def _render_domain_page(
+    slug: str, title: str, desc: str, stems: list[str]
+) -> tuple[str, list[dict[str, object]]]:
+    parsed = [m for stem in stems if (m := _parse_module(stem)) is not None]
+    total_lines = sum(int(m["lines"]) for m in parsed)  # type: ignore[arg-type]
+    total_classes = sum(len(m["classes"]) for m in parsed)  # type: ignore[arg-type]
+    total_funcs = sum(len(m["functions"]) for m in parsed)  # type: ignore[arg-type]
+    namespace = f"kalibrium.{slug}" if slug != "cli" else "kalibrium / ml-cli"
 
-    md_lines = [
+    lines = [
+        f"# {title}",
+        "",
+        f"> {desc}",
+        "",
+        f"- **Namespace:** `{namespace}`",
+        f"- **Modules:** `{len(parsed)}` · **Classes:** `{total_classes}` · **Functions:** `{total_funcs}` · **Lines:** `{total_lines:,}`",
+        "",
+        "## Overview",
+        "",
+        "| Module | Lines | Classes | Functions | Summary |",
+        "|---|---:|---:|---:|---|",
+    ]
+    for m in parsed:
+        lines.append(
+            f"| `{m['module']}` | {m['lines']} | {len(m['classes'])} | {len(m['functions'])} | {m['doc']} |"  # type: ignore[arg-type]
+        )
+    lines.append("")
+
+    for m in parsed:
+        lines.append(f"## `{m['module']}`")
+        lines.append("")
+        if m["doc"]:
+            lines.append(str(m["doc"]))
+            lines.append("")
+        lines.append(f"*Source:* `{m['path']}` ({m['lines']} lines)")
+        lines.append("")
+        classes: list[dict[str, object]] = m["classes"]  # type: ignore[assignment]
+        funcs: list[tuple[str, str, str]] = m["functions"]  # type: ignore[assignment]
+        if classes:
+            lines.append("### Classes")
+            lines.append("")
+            for cls in classes:
+                cdoc = f" — {cls['doc']}" if cls["doc"] else ""
+                lines.append(f"#### `class {cls['name']}`{cdoc}")
+                methods: list[tuple[str, str, str]] = cls["methods"]  # type: ignore[assignment]
+                if methods:
+                    lines.append("")
+                    for mname, msig, mdoc in methods:
+                        suffix = f": {mdoc}" if mdoc else ""
+                        lines.append(f"- `{mname}({msig})`{suffix}")
+                lines.append("")
+        if funcs:
+            lines.append("### Functions")
+            lines.append("")
+            for fname, fsig, fdoc in funcs:
+                suffix = f": {fdoc}" if fdoc else ""
+                lines.append(f"- **`{fname}({fsig})`**{suffix}")
+            lines.append("")
+    return "\n".join(lines) + "\n", parsed
+
+
+def build_all() -> None:
+    DOMAINS_DIR.mkdir(parents=True, exist_ok=True)
+    index_lines = [
         "# API Reference (auto-generated)",
         "",
-        "Generated by `uv run scripts/generate_docs.py` directly from `src/ml_tool/` AST.",
-        "Do not edit by hand.",
+        "Complete AST-generated reference across all **9 domains** of Kalibrium.",
+        "Regenerate with `uv run scripts/generate_docs.py`.",
         "",
-        "## Modules",
-        "",
-        "| Module | Summary |",
-        "|---|---|",
+        "| Domain | Namespace | Modules | Classes | Functions | Lines |",
+        "|---|---|---:|---:|---:|---:|",
     ]
-    for m in modules:
-        anchor = str(m["module"]).replace(".", "").replace("_", "-")
-        md_lines.append(f"| [`{m['module']}`](#{anchor}) | {m['summary']} |")
-
-    md_lines.append("")
-    for m in modules:
-        classes = m["classes"]
-        funcs = m["functions"]
-        if not classes and not funcs:
-            continue
-        md_lines.append(f"## `{m['module']}`")
-        md_lines.append("")
-        if m["summary"]:
-            md_lines.append(str(m["summary"]))
-            md_lines.append("")
-        md_lines.append(f"Source: `{m['path']}`")
-        md_lines.append("")
-        if classes:
-            md_lines.append("### Classes")
-            md_lines.append("")
-            for cname, cdoc, methods in classes:  # type: ignore[misc]
-                method_txt = (
-                    f" — methods: {', '.join(f'`{x}`' for x in methods[:10])}"
-                    if methods
-                    else ""
-                )
-                md_lines.append(f"- **`{cname}`**: {cdoc}{method_txt}")
-            md_lines.append("")
-        if funcs:
-            md_lines.append("### Functions")
-            md_lines.append("")
-            for fname, fdoc in funcs:  # type: ignore[misc]
-                md_lines.append(f"- **`{fname}()`**: {fdoc}")
-            md_lines.append("")
-
     llm_lines = [
-        "# ml-tool",
+        "# Kalibrium",
         "",
-        "> Scikit-learn style ML library and study CLI: splits, dataset/config versioning,",
-        "> metrics, calibration, conformal prediction, time-series features, Numba-accelerated",
-        "> feature selection, GPU auto-detection, and optional training/Hub extras.",
+        "> Modular ML toolkit covering data versioning, purged splits, time-series features,",
+        "> Numba-accelerated feature selection, NLP primitives & encoder serving, PyTorch losses",
+        "> & optimizers, Numba HEBO HPO, calibration, conformal prediction, GPU probing, and charts.",
         "",
-        "## Docs",
-        "- [README.md](README.md): quickstart, architecture diagram, installation extras.",
-        "- [docs/api-reference.md](docs/api-reference.md): full module, class, and function reference.",
-        "- [docs/feature-selection.md](docs/feature-selection.md): redundancy, mRMR, grouped permutation, SAGE, and PCMCI.",
-        "- [AGENTS.md](AGENTS.md): conventions for coding agents.",
+        "## Live Documentation",
+        "- https://aiandcivilization.github.io/kalibrium/",
+        "- [docs/architecture-audit.md](docs/architecture-audit.md): critical modularity review & refactoring roadmap.",
+        "- [docs/feature-selection.md](docs/feature-selection.md): 3-stage pipeline replacing PPS matrices.",
         "",
-        "## Modules",
+        "## Domains",
     ]
-    for m in modules:
-        classes = [c[0] for c in m["classes"]]  # type: ignore[index]
-        funcs = [f[0] for f in m["functions"]]  # type: ignore[index]
-        preview = ", ".join((classes + funcs)[:8])
-        suffix = f" ({preview})" if preview else ""
-        llm_lines.append(f"- {m['module']}{suffix}: {m['summary']}")
 
-    return "\n".join(md_lines) + "\n", "\n".join(llm_lines) + "\n"
+    total_bytes = 0
+    for slug, title, desc, stems in DOMAINS:
+        page_md, parsed = _render_domain_page(slug, title, desc, stems)
+        out_path = DOMAINS_DIR / f"{slug}.md"
+        out_path.write_text(page_md, encoding="utf-8")
+        total_bytes += len(page_md)
+        n_mod = len(parsed)
+        n_cls = sum(len(m["classes"]) for m in parsed)  # type: ignore[arg-type]
+        n_fn = sum(len(m["functions"]) for m in parsed)  # type: ignore[arg-type]
+        n_ln = sum(int(m["lines"]) for m in parsed)  # type: ignore[arg-type]
+        ns = f"`kalibrium.{slug}`" if slug != "cli" else "`kalibrium` / `ml-cli`"
+        index_lines.append(
+            f"| [{title}](domains/{slug}.md) | {ns} | {n_mod} | {n_cls} | {n_fn} | {n_ln:,} |"
+        )
+        llm_lines.append(f"### {title} (`docs/domains/{slug}.md`)")
+        llm_lines.append(desc)
+        for m in parsed:
+            cnames = [str(c["name"]) for c in m["classes"]]  # type: ignore[index]
+            fnames = [str(f[0]) for f in m["functions"]]  # type: ignore[index]
+            symbols = ", ".join((cnames + fnames)[:10])
+            llm_lines.append(f"- {m['module']}: {symbols}")
+        llm_lines.append("")
 
-
-def main() -> None:
-    DOCS_DIR.mkdir(parents=True, exist_ok=True)
-    api_md, llms_txt = build_docs()
-    (DOCS_DIR / "api-reference.md").write_text(api_md, encoding="utf-8")
-    (ROOT / "llms.txt").write_text(llms_txt, encoding="utf-8")
+    (DOCS_DIR / "api-reference.md").write_text(
+        "\n".join(index_lines) + "\n", encoding="utf-8"
+    )
+    (ROOT / "llms.txt").write_text("\n".join(llm_lines) + "\n", encoding="utf-8")
     print(
-        f"Wrote docs/api-reference.md ({len(api_md)} bytes) and llms.txt ({len(llms_txt)} bytes)"
+        f"Generated {len(DOMAINS)} domain pages ({total_bytes:,} bytes), docs/api-reference.md, and llms.txt"
     )
 
 
 if __name__ == "__main__":
-    main()
+    build_all()

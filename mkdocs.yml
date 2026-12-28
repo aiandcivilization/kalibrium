@@ -1,5 +1,5 @@
 site_name: Kalibrium
-site_description: Lean ML toolkit for calibration, conformal prediction, time-series features, Numba-accelerated feature selection, and GPU probing.
+site_description: Modular ML toolkit — data & purged splits, time-series & feature selection, NLP & serving, PyTorch losses/optimizers/HEBO HPO, calibration & conformal prediction, GPU probing, and charts.
 site_url: https://aiandcivilization.github.io/kalibrium/
 repo_url: https://github.com/aiandcivilization/kalibrium
 repo_name: aiandcivilization/kalibrium
@@ -10,6 +10,7 @@ theme:
   features:
     - navigation.tabs
     - navigation.sections
+    - navigation.expand
     - navigation.top
     - search.suggest
     - search.highlight
@@ -46,5 +47,17 @@ markdown_extensions:
 
 nav:
   - Home: index.md
-  - Feature Selection: feature-selection.md
-  - API Reference: api-reference.md
+  - Guides:
+      - Feature Selection & Causality: feature-selection.md
+      - Architecture Audit: architecture-audit.md
+  - Domains & API:
+      - API Index: api-reference.md
+      - Data & Splits: domains/data.md
+      - Features & Time Series: domains/features.md
+      - NLP & Serving: domains/nlp.md
+      - Training, Losses & HPO: domains/training.md
+      - Calibration & Conformal: domains/uncertainty.md
+      - Evaluation & Metrics: domains/eval.md
+      - Visualization: domains/viz.md
+      - Tracking, Hub & Remote: domains/ops.md
+      - CLI (kalibrium / ml-cli): domains/cli.md
