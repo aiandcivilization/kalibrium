@@ -16,7 +16,7 @@ Already written, do not rewrite (extend only if needed): `ontology.py` (Pydantic
   `/tmp/claude-1000/ml_tool_smoke/`) and read the output back.
 - Do NOT run `uv add` / edit `pyproject.toml` dependencies: the venv already has numpy, pandas,
   pyarrow, scipy, scikit-learn, matplotlib, pydantic, pyyaml, typer, python-toon, cli-common.
-- Never hardcode `/home/yanis`; use `Path.home()` / project root.
+- Never hardcode personal home paths; use `Path.home()` / project root.
 - Each batch only writes its OWN files listed below. Other modules are being written in
   parallel: import them only through the signatures below.
 
@@ -42,7 +42,7 @@ Already written, do not rewrite (extend only if needed): `ontology.py` (Pydantic
   - `checkout(store, ref, out_path) -> Path` (writes csv or parquet by extension).
 - `configs.py`:
   - `load_yaml(path) -> dict`, `dump_yaml(dict) -> str`, `deep_merge(base, override) -> dict`
-    (recursive, unlike predico's shallow merge), `apply_overrides(cfg, ["a.b=1", "x=[1,2]"]) -> dict`
+    (recursive deep merge), `apply_overrides(cfg, ["a.b=1", "x=[1,2]"]) -> dict`
     (values parsed with yaml.safe_load), `flatten(cfg) -> dict[str, Any]` (dotted keys).
   - `add(store, path_or_dict, name=None, message=None) -> tuple[ConfigVersion, bool]`
     (name defaults to the file stem; snapshot also written to `configs/versions/<name>/v{n:03d}_{sha8}.yaml`).
@@ -364,7 +364,7 @@ Already written, do not rewrite (extend only if needed): `ontology.py` (Pydantic
   RESOLVED YAML when `extends:` is present, so a snapshot is self-contained.
 - `scaffold.py`: `experiments/` is now part of `PROJECT_DIRS`, and
   `experiments/01_baseline/{config.yaml,README.md,train.py,evaluate.py}`
-  are template files (the numbered predico layout, config inheriting
+  are template files (the numbered experiment layout, config inheriting
   `../../configs/base.yaml` via `extends:`).
 - `tracking.py`: `_unique_directory` gives a run or checkpoint folder the next
   free `_N` suffix instead of failing on a same-second collision. Folders are
@@ -596,7 +596,7 @@ experiments/<experiment>/
 
 Proof: `/tmp/ml_struct_test` (init -> dataset -> `split show` -> run with three
 `log_evaluation` calls -> checkpoint inside the experiment -> `run report
---split test`), plus the real study `/home/yanis/etudes/etude_notes_manquantes`
+--split test`), plus a real tabular study
 migrated with `ml-cli migrate layout --apply`.
 
 ## Batch: interchangeable techniques + encoder inference (2026-11-11)

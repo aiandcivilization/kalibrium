@@ -39,6 +39,6 @@
 
 - [ ] **Naming decision**: Keep `ml-tool` / `ml_tool` or rename before stabilizing `v1.0.0`.
 - [ ] **Remote GPU runner cleanup (`src/ml_tool/remote_colab.py`)**: Replace legacy local-tarball `--no-deps` upload steps with direct `uv pip install --system --break-system-packages "ml-tool[plots,hub] @ git+https://github.com/aiandcivilization/ml-tool.git@<tag>"` (and generalize `--provider colab|modal`).
-- [ ] **Downstream migration (`notes-catboost`)**: Switch `/home/yanis/autoresearch/notes-catboost/pyproject.toml` from the old local monorepo path to the standalone repository or a pinned tag.
+- [ ] **Downstream migration**: Switch downstream projects from the old local monorepo path to this standalone repository or a pinned tag.
 - [ ] **Downstream migration (`flux` prod)**: Pin `ml-tool==0.4.0` (core only) for production calibration / thresholding / conformal / metrics.
 - [ ] **Pytest/E2E cleanup**: Decide whether to keep `tests/` (fleet `code-testing` prefers E2E scripts while standalone library repos may use CI tests).

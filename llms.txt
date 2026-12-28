@@ -1,0 +1,73 @@
+# ml-tool
+
+> Scikit-learn style ML library and study CLI: splits, dataset/config versioning,
+> metrics, calibration, conformal prediction, time-series features, Numba-accelerated
+> feature selection, GPU auto-detection, and optional training/Hub extras.
+
+## Docs
+- [README.md](README.md): quickstart, architecture diagram, installation extras.
+- [docs/api-reference.md](docs/api-reference.md): full module, class, and function reference.
+- [docs/feature-selection.md](docs/feature-selection.md): redundancy, mRMR, grouped permutation, SAGE, and PCMCI.
+- [AGENTS.md](AGENTS.md): conventions for coding agents.
+
+## Modules
+- ml_tool.acceleration (AttentionBackendConfig, KernelAccelerationConfig, InferenceOptimizationConfig, BatchSizeEstimate, BatchSizeEstimator, hardware_capabilities, merge_lora_adapter, quantize_model): Modular GPU attention, kernel, quantization and torch.compile helpers.
+- ml_tool.bootstrap_stats (confusion_from_split, metrics_from_confusion, bootstrap_ci): Bootstrap confidence intervals for classification metrics.
+- ml_tool.calibration (BaseCalibrator, TemperatureScaler, OrdinalTemperatureScaler, IsotonicRegressionCalibrator, PlattScaler, IsotonicCalibrator, BetaCalibrator, VennAbersCalibrator): Probability calibration: temperature, Platt and isotonic scaling.
+- ml_tool.checkpoint_publication (CheckpointPublicationError, CheckpointPublication): Release policy for publishing one ML checkpoint to the Hugging Face Hub.
+- ml_tool.cli (main): Typer CLI entry point for ``ml-cli``.
+- ml_tool.commands.data_config (data_add, data_list, data_log, data_show, data_diff, data_checkout, config_add, config_list): Dataset version and YAML config version commands.
+- ml_tool.commands.eval_metrics (metrics_compute, metrics_compare, calibrate_report, calibrate_quantile, conformal_report): Evaluation metrics, split reports, calibration and conformal prediction.
+- ml_tool.commands.hub_cmd (hub_whoami, hub_probe, hub_push_dataset, hub_push_ckpt, hub_pull_dataset, hub_pull_ckpt, hub_list, hub_tags): Hugging Face Hub dataset and checkpoint publishing commands.
+- ml_tool.commands.plot_renderers: Chart-rendering handlers invoked by ``ml-cli plot``.
+- ml_tool.commands.plots (register_plot_command): Root ``ml-cli plot`` dispatcher command.
+- ml_tool.commands.reports (imbalance_report, proba_report, technique_list, technique_probe, technique_batch_size, technique_params, technique_show, register_report_root): Diagnosis reports, interchangeable technique inspection, and inference.
+- ml_tool.commands.runs (run_log, run_list, run_show, run_compare, run_report, run_export, run_import, ckpt_list): Run and checkpoint lifecycle commands (incl. remote Colab execution).
+- ml_tool.commands.shared (CliError): Shared CLI helpers: TOON output, error classification, path and table validation.
+- ml_tool.commands.study (experiment_new, experiment_list, experiment_show, split_show, split_folds, split_make, split_walk_forward, split_audit): Project lifecycle, experiment folders, dataset splits, migration and suggest.
+- ml_tool.configs (load_yaml, loads_yaml, dump_yaml, deep_merge, apply_overrides, resolve_inheritance, load_layers, flatten): YAML configuration versions: deep merge, dotted overrides, diff and restore.
+- ml_tool.conformal (SplitConformalClassifier, RPSOrdinalConformal, SplitConformalRegressor, ConformalizedQuantileRegressor, ConformalPIDRegressor, WeightedConformalRegressor, EnsembleConformalQuantileRegressor, conformal_quantile): Conformal prediction: split classification and split / CQR regression.
+- ml_tool.dataset (Fold, Dataset, keep_groups_together_across): One dataset and the splits you can draw from it, in one object.
+- ml_tool.datasets (read_table, profile, add_version, load, checkout, diff): Dataset versions: content-addressed snapshots, loading, diff and checkout.
+- ml_tool.early_stopping (StopReason, StopDecision, EarlyStopping, early_stopping_from_config, catboost_early_stopping_params, lightgbm_early_stopping_params, xgboost_early_stopping_params): Framework-free early stopping following Lightning's evaluation order.
+- ml_tool.evaluation (toon_text, evaluate_split, split_metrics_frame, build_run_toon): Per-split evaluation: metrics, confusion, calibration and the split folder.
+- ml_tool.feature_selection.causal (TigramiteCausalSelector): Lazy pluggable wrapper around ``tigramite`` PCMCI / PCMCI+ causal discovery.
+- ml_tool.feature_selection.importance (GroupedPermutationImportance, SageImportanceAdapter): Model-aware global importance: grouped block permutation and optional SAGE.
+- ml_tool.feature_selection.io (load_sample_matrix): Native Polars 2.x and optional DuckDB frame loaders for feature selection.
+- ml_tool.feature_selection.mrmr (MRMRSelector): Minimum Redundancy Maximum Relevance (mRMR) selector using scikit-learn MI.
+- ml_tool.feature_selection.pipeline (FeatureAuditPipeline): Composable orchestrator chaining redundancy, mRMR, importance, and causality.
+- ml_tool.feature_selection.redundancy (RedundancyPruner, chatterjee_backend, chatterjee_xi, redundancy_matrix): Fast redundancy detection: Spearman, Chatterjee's xi, and hybrid clustering.
+- ml_tool.feature_selection.schemas (FeatureCluster, RedundancyReport, SelectionResult, ImportanceRow, CausalLink, FeatureAuditReport): Typed result schemas for ``ml_tool.feature_selection``.
+- ml_tool.hashing (file_sha256, text_sha256, schema_json, row_hashes, dataset_digest): Content hashing for datasets, files and configuration text.
+- ml_tool.hub (HubUnavailableError, GuardRefusedError, HubError, token_status, has_hf_token_binding, token_setup, whoami, probe): Hugging Face Hub export and import for an ml-cli project.
+- ml_tool.imbalance (ClassProfile, ImbalanceReport, Recommendation, diagnose_imbalance, severity_from_ratio, effective_number, recommend_strategy, compute_class_weights): Class-imbalance diagnostics and remedies.
+- ml_tool.layout (safe_name, experiment_dir, ensure_experiment, results_dir, checkpoints_dir, graphs_dir, exports_dir, experiment_of): Canonical experiment-centric project layout.
+- ml_tool.metrics (classification_metrics, per_class_metrics, confusion, probabilistic_metrics, regression_metrics, pinball_loss, winkler_score, bootstrap_ci): Classification, ordinal, probabilistic, regression and grouped metrics.
+- ml_tool.migrate (parse_graph_map, migrate_layout, metadata_count): One-shot migration into the experiment-centric layout.
+- ml_tool.multilabel_thresholds (MultilabelPlattCalibrator, MultilabelThresholdOptimizer, tune_multilabel_thresholds, apply_label_hierarchy): Multi-label probability calibration, threshold tuning and label hierarchy.
+- ml_tool.nlp (LabelSchema, TextCleaner, TextDataset, EmbeddingSpec, MultiLabelReport, multilabel_metrics): Text and multi-label primitives shared by NLP studies.
+- ml_tool.ontology (RunStatus, RunKind, DatasetRole, ColumnSchema, Dataset, DatasetVersion, ConfigVersion, MetricValue): Pydantic V2 ontology of an ML project.
+- ml_tool.pipeline_benchmark (StageOutput, Stage, FunctionStage, CascadePipeline, GlobalStats, StageStats, PipelineReport, PipelineBenchmark): Benchmark a multi-stage cascade instead of a single model.
+- ml_tool.plot_style (register_fonts, font_report, active_font, tabular_family, numeric_properties, set_preset, get_preset, preset_size): One editorial style engine for every ml-cli chart.
+- ml_tool.plots (plot_headline, plot_confusion_matrix, plot_confusion_pair, plot_metric_by_period, plot_per_class_bars, plot_class_distribution, plot_reliability_diagram, plot_coverage_curve): Static charts for ml-cli, built on matplotlib only.
+- ml_tool.plots_gallery (render, main): End-to-end gallery of every chart in :mod:`ml_tool.plots`.
+- ml_tool.plots_ml (plot_confusion_triple, plot_imbalance, plot_class_weights, plot_overfitting, plot_cv_folds, plot_adversarial, plot_predicted_vs_actual, plot_residuals): Diagnostic charts for imbalance, overfitting and probabilistic forecasts.
+- ml_tool.plots_ml_gallery (main): End-to-end gallery of every chart in :mod:`ml_tool.plots_ml`.
+- ml_tool.plots_pipeline (plot_stage_breakdown, plot_error_attribution, plot_accuracy_by_group_and_stage, plot_stage_confusions, plot_counterfactual): Charts for a multi-stage cascade benchmark.
+- ml_tool.postprocess (PostProcessingPipeline): Composable scikit-learn style post-processing pipeline.
+- ml_tool.probabilistic (QuantileRegressionAveraging, catboost_quantile_params, lightgbm_quantile_params, xgboost_quantile_params, fix_quantile_crossing, crps_from_quantiles, pinball_by_quantile, interval_score): Probabilistic forecasting: quantile models, QRA, CRPS, PIT and coverage.
+- ml_tool.regularization (PresetDict, catboost_regularization_preset, overfitting_report, catboost_curves, cross_validate, learning_curve_data, adversarial_validation, leakage_scan): Anti-overfitting toolkit, CatBoost first.
+- ml_tool.remote_colab (RemoteError, GuardRefusedError, EntryPlan, Bundle, RunOptions, colab_binary, token_path, auth_state): Run an experiment on a Google Colab runtime, and move runs between stores.
+- ml_tool.scaffold (init_project): Project scaffolding: canonical layout, study files and starter source.
+- ml_tool.serving (EncoderClassifier, load_thresholds): Run inference with a trained sequence-classification encoder.
+- ml_tool.splits (SplitError, SplitPlan, ExplicitSplitter, RandomSplitter, TemporalSplitter, PurgedTimeSeriesSplitter, WalkForwardSplitter, KFoldSplitter): Dataset splitting: explicit files, random holdout and temporal holdout.
+- ml_tool.store (ProjectNotFound, Store, now_iso, find_root): SQLite store of an ML project (``.ml/ml.sqlite``) and project root discovery.
+- ml_tool.technique_hpo (HpoParam, ParameterSpace, HEBOOptimizer, rank_gaussian_warp, paired_lcb_objective, seed_grouped_cv, build_hebo_optimizer): Numba-accelerated, pure-NumPy HEBO hyperparameter optimisation for ``ml-cli``.
+- ml_tool.technique_losses (build_asl_loss, build_adaptive_asl_loss, build_zlpr_loss, build_focal_loss, build_db_loss, build_msc_loss, build_hybrid_msc_loss, build_coral_loss): PyTorch multi-label loss implementations and factories.
+- ml_tool.technique_modules (apply_lora, detect_head, head_linear, build_msd_head, build_cosine_head, build_reg_linear_head, build_reg_mlp_head, build_coral_head): PyTorch classification, ordinal & regression heads, PEFT LoRA wrappers and regularisers.
+- ml_tool.technique_optimizers (split_named_parameters, build_muon_optimizer, build_cautious_adamw_optimizer, build_c_optim_adamw_optimizer, build_ademamix_optimizer, build_schedule_free_adamw_optimizer, build_soap_optimizer, build_optimizer): PyTorch SOTA optimizer implementations and factories for ``ml-cli``.
+- ml_tool.technique_trainer (BatchScheduleConfig, EvaluationBatchMixin, TechniqueLossMixin, scale_adam_beta2_for_batch_size, load_sequence_model, prepare_sequence_model, build_training_arguments, pool_last_hidden): Hugging Face Trainer integration helpers for :mod:`ml_tool.techniques`.
+- ml_tool.techniques (Technique, get, list_techniques, describe, lora_settings, build_loss, build_hybrid_loss, build_regularizer): Modular training techniques: losses, fine-tuning modes, heads, regularisers and thresholds.
+- ml_tool.thresholds (ThresholdOptimizer, predict_with_thresholds, threshold_vector, optimize_class_thresholds): Per-class multiplicative thresholds for multiclass probabilities.
+- ml_tool.timeseries (TimeSeriesFeatureSpec, audit_feature_leakage, add_time_series_features): Reusable time-series feature engineering primitives.
+- ml_tool.tracking (RunHandle, Tracker): Run tracking: runs, metrics, artifacts and checkpoints in a project store.

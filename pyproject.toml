@@ -44,6 +44,10 @@ accel = [
     "kernels",
     "torchao",
 ]
+# Optional global Shapley loss importance (Covert et al., NeurIPS 2020).
+feature-selection = ["sage-importance>=0.0.6"]
+# Optional time-series causal discovery (PCMCI / PCMCI+, GPL-3 external extra).
+causal = ["tigramite>=6.0.0.0"]
 # Everything non-PyTorch for workstations and `ml-cli` runners.
 all = [
     "huggingface_hub>=0.30",

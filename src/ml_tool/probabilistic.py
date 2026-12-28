@@ -3,7 +3,7 @@
 The module covers two families of uncertainty:
 
 * **Regression quantiles** — parameter builders for CatBoost/LightGBM/XGBoost,
-  crossing repair, Quantile Regression Averaging (the predico ``09_solar_qra``
+  crossing repair, Quantile Regression Averaging (QRA)
   meta-model), the pinball/CRPS/Winkler/PIT metrics and coverage tables.
 * **Classification probabilities** — entropy, margin, top-k confidence and a
   one-row-per-observation predictive summary.
@@ -25,6 +25,7 @@ from typing import Any
 
 import numpy as np
 import polars as pl
+
 from ml_tool.metrics import pinball_loss, winkler_score
 
 DEFAULT_QUANTILES: tuple[float, ...] = (0.1, 0.5, 0.9)
@@ -137,7 +138,7 @@ def _pava_increasing(values: np.ndarray) -> np.ndarray:
 class QuantileRegressionAveraging:
     """QRA meta-model: linearly combine member quantiles per target level.
 
-    From the predico ``09_solar_qra`` experiment: base models produce OOF
+    In Quantile Regression Averaging (QRA), base models produce OOF
     quantile predictions, and one :class:`sklearn.linear_model.QuantileRegressor`
     per level learns the averaging weights on those OOF predictions.  L1
     regularisation (``alpha``) also selects members.

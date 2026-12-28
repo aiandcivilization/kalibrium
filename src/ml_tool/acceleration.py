@@ -115,9 +115,14 @@ def hardware_capabilities(*, probe_cuda: bool = True) -> dict[str, Any]:
         "torchao": _has_package("torchao"),
         "liger_kernel": _has_package("liger_kernel"),
         "quack": _has_package("quack"),
+        "numba": _has_package("numba"),
+        "polars": _has_package("polars"),
+        "duckdb": _has_package("duckdb"),
     }
     info: dict[str, Any] = {
+        "device": "cpu",
         "cuda_available": False,
+        "mps_available": False,
         "device_name": None,
         "compute_capability": None,
         "vram_total_gb": None,
@@ -132,6 +137,10 @@ def hardware_capabilities(*, probe_cuda: bool = True) -> dict[str, Any]:
     import torch
 
     info["torch_version"] = str(torch.__version__)
+    mps_backend = getattr(getattr(torch, "backends", None), "mps", None)
+    if mps_backend is not None and bool(mps_backend.is_available()):
+        info["mps_available"] = True
+        info["device"] = "mps"
     if not torch.cuda.is_available():
         return info
 
@@ -139,6 +148,7 @@ def hardware_capabilities(*, probe_cuda: bool = True) -> dict[str, Any]:
     props = torch.cuda.get_device_properties(0)
     free_bytes, total_bytes = torch.cuda.mem_get_info(0)
     gib = float(1024**3)
+    info["device"] = "cuda"
     info["cuda_available"] = True
     info["device_name"] = str(torch.cuda.get_device_name(0))
     info["compute_capability"] = f"{major}.{minor}"
