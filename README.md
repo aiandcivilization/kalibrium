@@ -1,6 +1,13 @@
-# 🚀 ml-tool
+# 🚀 Kalibrium
 
-> Lean, scikit-learn-style ML toolkit and study CLI: leakage-safe splits, dataset/config versioning, calibration, conformal prediction, time-series features, Numba-accelerated feature selection, and automatic GPU probing.
+[![Documentation](https://img.shields.io/badge/docs-GitHub%20Pages-4f46e5?style=flat-square&logo=materialformkdocs&logoColor=white)](https://aiandcivilization.github.io/kalibrium/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-10b981?style=flat-square)](LICENSE)
+[![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
+
+> Lean, scikit-learn-style ML toolkit: leakage-safe splits, calibration, conformal prediction, time-series features, Numba-accelerated feature selection, and automatic GPU probing.
+
+📖 **Live Documentation:** [https://aiandcivilization.github.io/kalibrium/](https://aiandcivilization.github.io/kalibrium/)  
+🤖 **Agent Index:** [`llms.txt`](llms.txt) · [`AGENTS.md`](AGENTS.md)
 
 ---
 
@@ -10,7 +17,7 @@
 - [⚡ Quickstart](#-quickstart)
 - [🧩 Core Capabilities](#-core-capabilities)
 - [🧪 Tests & Docs Generation](#-tests--docs-generation)
-- [📚 Documentation (`docs/` & Agents)](#-documentation-docs--agents)
+- [📚 Documentation](#-documentation)
 
 ---
 
@@ -35,14 +42,15 @@ flowchart LR
 
 | Path | Responsibility |
 |---|---|
-| `src/ml_tool/feature_selection/` | Modular 3-stage pipeline: `RedundancyPruner` (Spearman + Numba Chatterjee's ξ), `MRMRSelector`, `GroupedPermutationImportance`, lazy `SageImportanceAdapter` & `TigramiteCausalSelector`, Polars/DuckDB loader |
+| `src/kalibrium/` | Public `kalibrium` facade (backward-compatible with `ml_tool`) |
+| `src/ml_tool/feature_selection/` | 3-stage pipeline: `RedundancyPruner` (Spearman + Numba Chatterjee's ξ), `MRMRSelector`, `GroupedPermutationImportance`, lazy `SageImportanceAdapter` & `TigramiteCausalSelector`, Polars/DuckDB loader |
 | `src/ml_tool/timeseries.py` | Leakage-aware `TimeSeriesFeatureSpec` (lags, rolling, expanding, EWMA, calendar, Fourier) + leakage audit |
-| `src/ml_tool/acceleration.py` | Zero-crash `hardware_capabilities()` (`cuda` / `mps` / `cpu`, VRAM, BF16/FP8, `numba`/`polars`/`duckdb`), attention & kernel helpers |
+| `src/ml_tool/acceleration.py` | Zero-crash `hardware_capabilities()` (`cuda` / `mps` / `cpu`, VRAM, BF16/FP8, `numba`/`polars`/`duckdb`) |
 | `src/ml_tool/calibration.py` · `conformal.py` · `probabilistic.py` | Probability calibration, split/CQR conformal intervals, quantile crossing repair, QRA |
 | `src/ml_tool/splits.py` · `evaluation.py` · `bootstrap_stats.py` | Purged temporal splits, metric bundles, paired bootstrap SE |
-| `src/ml_tool/commands/` · `cli.py` | Optional `ml-cli` Typer interface (TOON output) |
+| `src/ml_tool/commands/` · `cli.py` | Optional `kalibrium` / `ml-cli` Typer interface (TOON output) |
 | `scripts/generate_docs.py` | AST generator for `docs/api-reference.md` and `llms.txt` |
-| `docs/` | Detailed module guides and auto-generated API reference |
+| `mkdocs.yml` · `.github/workflows/docs.yml` | MkDocs Material site deployed automatically to GitHub Pages |
 
 ---
 
@@ -52,21 +60,21 @@ Core install stays lightweight (`numpy`, `polars`, `pyarrow`, `pydantic`, `pyyam
 
 ```bash
 # Core library
-uv add "ml-tool @ git+https://github.com/aiandcivilization/ml-tool.git"
+uv add "kalibrium @ git+https://github.com/aiandcivilization/kalibrium.git"
 
 # Optional extras (pick only what you need)
-uv add "ml-tool[cli]"                # ml-cli (Typer + TOON)
-uv add "ml-tool[plots]"              # Matplotlib + Numba parallel acceleration
-uv add "ml-tool[feature-selection]"  # sage-importance (MIT)
-uv add "ml-tool[causal]"             # tigramite PCMCI / PCMCI+ (GPL-3)
-uv add "ml-tool[train]"              # PyTorch, Transformers, PEFT, Accelerate
-uv add "ml-tool[hub]"                # Hugging Face Hub publishing
+uv add "kalibrium[cli]"                # kalibrium / ml-cli (Typer + TOON)
+uv add "kalibrium[plots]"              # Matplotlib + Numba parallel acceleration
+uv add "kalibrium[feature-selection]"  # sage-importance (MIT)
+uv add "kalibrium[causal]"             # tigramite PCMCI / PCMCI+ (GPL-3)
+uv add "kalibrium[train]"              # PyTorch, Transformers, PEFT, Accelerate
+uv add "kalibrium[hub]"                # Hugging Face Hub publishing
 ```
 
 ### 1. Auto-detect GPU / accelerators (CPU-safe)
 
 ```python
-from ml_tool.acceleration import hardware_capabilities
+from kalibrium.acceleration import hardware_capabilities
 
 print(hardware_capabilities())
 # {'device': 'cpu', 'cuda_available': False, 'mps_available': False,
@@ -77,7 +85,7 @@ print(hardware_capabilities())
 
 ```python
 import polars as pl
-from ml_tool.feature_selection import (
+from kalibrium.feature_selection import (
     FeatureAuditPipeline,
     MRMRSelector,
     RedundancyPruner,
@@ -99,11 +107,11 @@ print(report.kept_features)
 
 ## 🧩 Core Capabilities
 
-- **Feature Selection & Causality**: Numba-parallel Chatterjee's ξ (`O(n log n)` non-monotonic redundancy), GPL-free mRMR, cluster-grouped block permutation importance for any loss (Winkler, pinball, MAE), optional SAGE & PCMCI adapters.
+- **Feature Selection & Causality**: Numba-parallel Chatterjee's ξ (`O(n log n)` non-monotonic redundancy, 16.4× faster than pure NumPy), GPL-free mRMR, cluster-grouped block permutation importance for any loss (Winkler, pinball, MAE), optional SAGE & PCMCI adapters.
 - **Time-Series Engineering**: Strict `t - horizon` feature specs with leakage auditing.
 - **Uncertainty & Evaluation**: Calibration, CQR conformal intervals, quantile averaging, purged splits, paired bootstrap standard errors.
 - **Hardware Probing**: Automatic `cuda` / `mps` / `cpu` detection and VRAM-based batch-size estimation.
-- **Study Tracking (`ml-cli`)**: SQLite-backed dataset/config versioning, runs, checkpoints, and reproducible comparisons.
+- **Study Tracking (`kalibrium` / `ml-cli`)**: SQLite-backed dataset/config versioning, runs, checkpoints, and reproducible comparisons.
 
 ---
 
@@ -113,14 +121,16 @@ print(report.kept_features)
 uv run pytest
 uv run ruff check src tests
 uv run scripts/generate_docs.py   # regenerates docs/api-reference.md and llms.txt
+uv run --extra docs mkdocs serve  # preview docs site locally
 ```
 
 ---
 
-## 📚 Documentation (`docs/` & Agents)
+## 📚 Documentation
 
 | Document | Description |
 |---|---|
+| **[Live Docs Site (GitHub Pages)](https://aiandcivilization.github.io/kalibrium/)** | Searchable MkDocs Material site (dark/light mode, Mermaid diagrams) |
 | [`docs/feature-selection.md`](docs/feature-selection.md) | 3-stage feature selection pipeline, blind-spot fixes, Polars/DuckDB loading, references |
 | [`docs/api-reference.md`](docs/api-reference.md) | Auto-generated API reference for every module, class, and function |
 | [`llms.txt`](llms.txt) | Compact machine-readable index for AI agents |

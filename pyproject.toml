@@ -3,9 +3,9 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ml-tool"
+name = "kalibrium"
 version = "0.4.0"
-description = "Scikit-learn style ML library and study CLI: splits, dataset/config versioning, tracking, metrics, calibration, thresholding, conformal prediction, time-series features, training techniques and charts"
+description = "Kalibrium — lean scikit-learn-style ML toolkit: leakage-safe splits, calibration, conformal prediction, time-series features, Numba-accelerated feature selection, and GPU probing"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -48,6 +48,8 @@ accel = [
 feature-selection = ["sage-importance>=0.0.6"]
 # Optional time-series causal discovery (PCMCI / PCMCI+, GPL-3 external extra).
 causal = ["tigramite>=6.0.0.0"]
+# Optional documentation site (MkDocs Material for GitHub Pages).
+docs = ["mkdocs>=1.6", "mkdocs-material>=9.6"]
 # Everything non-PyTorch for workstations and `ml-cli` runners.
 all = [
     "huggingface_hub>=0.30",
@@ -57,7 +59,13 @@ all = [
     "typer>=0.12",
 ]
 
+[project.urls]
+Homepage = "https://github.com/aiandcivilization/kalibrium"
+Repository = "https://github.com/aiandcivilization/kalibrium"
+Documentation = "https://aiandcivilization.github.io/kalibrium/"
+
 [project.scripts]
+kalibrium = "ml_tool.cli:main"
 ml-cli = "ml_tool.cli:main"
 
 [dependency-groups]
