@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 __all__ = [
     "ExplicitSplitter",
     "KFoldSplitter",
+    "MultilabelStratifiedKFoldSplitter",
+    "PanelTimeSeriesSplitter",
     "PurgedTimeSeriesSplitter",
     "RandomSplitter",
     "SplitError",
@@ -41,6 +43,7 @@ __all__ = [
     "describe_splits",
     "fold_frame",
     "read_source",
+    "recommend_splitter",
     "resolve_splits",
     "split_frame",
     "write_splits",
@@ -788,6 +791,278 @@ class KFoldSplitter:
             n_splits=self.n_splits, shuffle=self.shuffle, random_state=self.seed
         )
         return list(splitter.split(sample_index))
+
+
+class MultilabelStratifiedKFoldSplitter:
+    """Iterative stratification for multi-label datasets (Sechidis et al., 2011).
+
+    Balances the prevalence of every binary target column across folds without
+    requiring GPL dependencies.
+    """
+
+    method = "multilabel_stratified_kfold"
+
+    def __init__(
+        self,
+        label_cols: list[str] | tuple[str, ...],
+        n_splits: int = 5,
+        *,
+        shuffle: bool = True,
+        seed: int = 42,
+        key_col: str | None = None,
+    ) -> None:
+        if int(n_splits) < 2:
+            raise SplitError(f"n_splits must be >= 2, got {n_splits}")
+        if not label_cols:
+            raise SplitError("label_cols must be non-empty")
+        self.label_cols = tuple(label_cols)
+        self.n_splits = int(n_splits)
+        self.shuffle = bool(shuffle)
+        self.seed = int(seed)
+        self.key_col = key_col
+
+    def _assign_folds(self, data: pl.DataFrame) -> np.ndarray:
+        missing = [c for c in self.label_cols if c not in data.columns]
+        if missing:
+            raise SplitError(f"label column(s) absent: {missing}")
+        y = np.column_stack(
+            [
+                (data[c].fill_null(0).to_numpy() > 0).astype(np.int64)
+                for c in self.label_cols
+            ]
+        )
+        n_samples, n_labels = y.shape
+        if n_samples < self.n_splits:
+            raise SplitError(f"need at least {self.n_splits} rows, got {n_samples}")
+        rng = np.random.default_rng(self.seed)
+        desired_fold = np.full(
+            self.n_splits, n_samples / self.n_splits, dtype=np.float64
+        )
+        desired_label = y.sum(axis=0, dtype=np.float64)[:, None] / self.n_splits
+        desired_label = np.repeat(desired_label, self.n_splits, axis=1)
+        fold_of = np.full(n_samples, -1, dtype=np.int64)
+        unassigned = np.ones(n_samples, dtype=bool)
+        if self.shuffle:
+            tie_order = rng.permutation(n_samples)
+        else:
+            tie_order = np.arange(n_samples)
+        pos_of = np.empty(n_samples, dtype=np.int64)
+        pos_of[tie_order] = np.arange(n_samples)
+
+        while np.any(unassigned):
+            counts = y[unassigned].sum(axis=0)
+            positive_labels = np.flatnonzero(counts > 0)
+            if positive_labels.size == 0:
+                rem = np.flatnonzero(unassigned)
+                rem = rem[np.argsort(pos_of[rem])]
+                for idx in rem:
+                    f = int(np.argmax(desired_fold))
+                    fold_of[idx] = f
+                    desired_fold[f] -= 1.0
+                    unassigned[idx] = False
+                break
+            min_count = counts[positive_labels].min()
+            candidates_lbl = positive_labels[counts[positive_labels] == min_count]
+            chosen_lbl = int(
+                rng.choice(candidates_lbl) if self.shuffle else candidates_lbl[0]
+            )
+            sample_ids = np.flatnonzero(unassigned & (y[:, chosen_lbl] == 1))
+            sample_ids = sample_ids[np.argsort(pos_of[sample_ids])]
+            for idx in sample_ids:
+                scores = desired_label[chosen_lbl]
+                max_val = scores.max()
+                tied = np.flatnonzero(np.isclose(scores, max_val))
+                if tied.size > 1:
+                    sub_max = desired_fold[tied].max()
+                    tied = tied[np.isclose(desired_fold[tied], sub_max)]
+                f = int(rng.choice(tied) if self.shuffle and tied.size > 1 else tied[0])
+                fold_of[idx] = f
+                desired_fold[f] -= 1.0
+                desired_label[:, f] -= y[idx]
+                unassigned[idx] = False
+        return fold_of
+
+    def folds(self, frame: pl.DataFrame | None = None) -> list[dict[str, Any]]:
+        data = _as_frame(frame)
+        if data.is_empty():
+            raise SplitError("cannot fold an empty frame")
+        fold_of = self._assign_folds(data)
+        output: list[dict[str, Any]] = []
+        for fold in range(self.n_splits):
+            val_idx = np.flatnonzero(fold_of == fold)
+            trn_idx = np.flatnonzero(fold_of != fold)
+            parts = _check_roles(
+                {"train": _take_rows(data, trn_idx), "test": _take_rows(data, val_idx)}
+            )
+            _assert_disjoint(parts, self.key_col)
+            output.append(
+                {"fold": fold, "train": parts["train"], "valid": parts["test"]}
+            )
+        return output
+
+    def split(self, frame: pl.DataFrame | None = None) -> dict[str, pl.DataFrame]:
+        fold = self.folds(frame)[0]
+        return {"train": fold["train"], "valid": fold["valid"]}
+
+
+class PanelTimeSeriesSplitter:
+    """Chronological purged splitter for multi-entity panel time series.
+
+    Combines timestamp-aligned purging/embargo (reusing
+    :class:`PurgedTimeSeriesSplitter`) with optional entity holdout so users
+    can evaluate strictly on future timestamps *and* unseen entities.
+    """
+
+    method = "panel_time_series"
+
+    def __init__(
+        self,
+        time_col: str,
+        group_col: str,
+        *,
+        test_size: float = 0.2,
+        valid_size: float = 0.0,
+        calib_size: float = 0.0,
+        horizon: int = 0,
+        embargo: int = 0,
+        label_end_col: str | None = None,
+        holdout_groups_frac: float = 0.0,
+        seed: int = 42,
+        key_col: str | None = None,
+    ) -> None:
+        self.time_col = time_col
+        self.group_col = group_col
+        self.test_size = _fraction(test_size, "test_size")
+        self.valid_size = _fraction(valid_size, "valid_size")
+        self.calib_size = _fraction(calib_size, "calib_size")
+        self.horizon = int(horizon)
+        self.embargo = int(embargo)
+        self.label_end_col = label_end_col
+        self.holdout_groups_frac = _fraction(holdout_groups_frac, "holdout_groups_frac")
+        self.seed = int(seed)
+        self.key_col = key_col
+
+    def split(self, frame: pl.DataFrame | None = None) -> dict[str, pl.DataFrame]:
+        """Return chronological panel splits (plus optional ``test_unseen_groups``)."""
+        data = _as_frame(frame).clone()
+        if self.group_col not in data.columns:
+            raise SplitError(f"group column {self.group_col!r} is absent")
+        if self.holdout_groups_frac > 0.0:
+            groups = np.array(
+                sorted(data[self.group_col].drop_nulls().unique().to_list()),
+                dtype=object,
+            )
+            n_holdout = max(1, int(round(groups.size * self.holdout_groups_frac)))
+            if n_holdout >= groups.size:
+                raise SplitError("holdout_groups_frac leaves no training entities")
+            rng = np.random.default_rng(self.seed)
+            rng.shuffle(groups)
+            unseen_groups = set(groups[:n_holdout])
+            is_unseen = data[self.group_col].is_in(list(unseen_groups)).fill_null(False)
+            seen_df = data.filter(~is_unseen)
+            unseen_df = data.filter(is_unseen)
+        else:
+            seen_df = data
+            unseen_df = None
+
+        parts = TemporalSplitter(
+            self.time_col,
+            test_size=self.test_size,
+            valid_size=self.valid_size,
+            calib_size=self.calib_size,
+            key_col=self.key_col,
+            gap=self.horizon,
+            embargo=self.embargo,
+            by_timestamp=True,
+        ).split(seen_df)
+        if self.label_end_col:
+            if self.label_end_col not in data.columns:
+                raise SplitError(f"label_end column {self.label_end_col!r} is absent")
+            ordered = [r for r in ("train", "calib", "valid", "test") if r in parts]
+            for left_r, right_r in zip(ordered, ordered[1:], strict=False):
+                right_start = parts[right_r][self.time_col].min()
+                parts[left_r] = parts[left_r].filter(
+                    pl.col(self.label_end_col).is_not_null()
+                    & (pl.col(self.label_end_col) < right_start)
+                )
+        if unseen_df is not None and not unseen_df.is_empty():
+            test_start = parts["test"][self.time_col].min()
+            future_unseen = unseen_df.filter(pl.col(self.time_col) >= test_start)
+            if not future_unseen.is_empty():
+                parts["test_unseen_groups"] = future_unseen
+        return parts
+
+
+def recommend_splitter(
+    dataset_kind: str,
+    *,
+    time_col: str | None = None,
+    group_col: str | None = None,
+    stratify: str | None = None,
+    label_cols: list[str] | tuple[str, ...] = (),
+    horizon: int = 0,
+    embargo: int = 0,
+    n_splits: int = 5,
+    test_size: float = 0.2,
+    valid_size: float = 0.0,
+    seed: int = 42,
+) -> Any:
+    """Return a leak-safe default splitter matching ``dataset_kind``.
+
+    Supported kinds: ``"tabular_iid"``, ``"imbalanced"``, ``"multilabel"``,
+    ``"grouped"``, ``"timeseries"``, and ``"panel"``.
+    """
+    kind = dataset_kind.strip().lower()
+    if kind == "tabular_iid":
+        return KFoldSplitter(
+            n_splits=n_splits, shuffle=True, seed=seed, stratify=stratify
+        )
+    if kind == "imbalanced":
+        if not stratify:
+            raise SplitError(
+                "imbalanced split recommendation requires stratify=<target>"
+            )
+        return KFoldSplitter(
+            n_splits=n_splits, shuffle=True, seed=seed, stratify=stratify
+        )
+    if kind == "multilabel":
+        return MultilabelStratifiedKFoldSplitter(
+            label_cols=label_cols, n_splits=n_splits, shuffle=True, seed=seed
+        )
+    if kind == "grouped":
+        if not group_col:
+            raise SplitError("grouped split recommendation requires group_col")
+        return KFoldSplitter(
+            n_splits=n_splits,
+            shuffle=True,
+            seed=seed,
+            stratify=stratify,
+            group_col=group_col,
+        )
+    if kind == "timeseries":
+        if not time_col:
+            raise SplitError("timeseries split recommendation requires time_col")
+        return PurgedTimeSeriesSplitter(
+            time_col, n_splits=n_splits, horizon=horizon, embargo=embargo
+        )
+    if kind == "panel":
+        if not time_col or not group_col:
+            raise SplitError(
+                "panel split recommendation requires time_col and group_col"
+            )
+        return PanelTimeSeriesSplitter(
+            time_col,
+            group_col,
+            test_size=test_size,
+            valid_size=valid_size,
+            horizon=horizon,
+            embargo=embargo,
+            seed=seed,
+        )
+    raise SplitError(
+        f"unknown dataset_kind {dataset_kind!r}; expected one of "
+        "tabular_iid, imbalanced, multilabel, grouped, timeseries, panel"
+    )
 
 
 def fold_frame(

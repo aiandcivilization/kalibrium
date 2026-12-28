@@ -25,5 +25,6 @@ uv add "kalibrium @ git+https://github.com/aiandcivilization/kalibrium.git"
 ## Key guides
 
 - **[Feature Selection & Causal Audit](feature-selection.md)**: replacing `O(d²)` PPS matrices with Spearman + Numba Chatterjee's ξ, mRMR, grouped block permutation importance, SAGE, and PCMCI.
+- **[References & arXiv Papers](references.md)**: all 36 verified arXiv preprints and classic peer-reviewed foundations implemented across Kalibrium.
 - **[Critical Architecture Audit](architecture-audit.md)**: honest review of oversized modules and the refactoring roadmap to `0.5.0`.
 - **Agent index**: [`llms.txt`](https://github.com/aiandcivilization/kalibrium/blob/main/llms.txt) and [`AGENTS.md`](https://github.com/aiandcivilization/kalibrium/blob/main/AGENTS.md).

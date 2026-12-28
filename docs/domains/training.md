@@ -3,7 +3,7 @@
 > Multi-label PyTorch losses, SOTA optimizers, classification/ordinal/regression heads, PEFT LoRA, HF Trainer helpers, Numba-accelerated HEBO HPO, early stopping, and GPU auto-detection.
 
 - **Namespace:** `kalibrium.training`
-- **Modules:** `13` · **Classes:** `15` · **Functions:** `93` · **Lines:** `8,259`
+- **Modules:** `13` · **Classes:** `15` · **Functions:** `93` · **Lines:** `8,271`
 
 ## Overview
 
@@ -14,12 +14,12 @@
 | `ml_tool.technique_optimizers` | 651 | 0 | 8 | PyTorch SOTA optimizer implementations and factories for ``ml-cli``. |
 | `ml_tool.technique_modules` | 632 | 0 | 20 | PyTorch classification, ordinal & regression heads, PEFT LoRA wrappers and regularisers. |
 | `ml_tool.technique_trainer` | 703 | 3 | 8 | Hugging Face Trainer integration helpers for :mod:`ml_tool.techniques`. |
-| `ml_tool.hpo._base` | 51 | 0 | 0 | Shared types, optional Numba/SciPy bindings, and constants for HPO. |
+| `ml_tool.hpo._base` | 71 | 0 | 0 | Shared types, optional Numba/SciPy bindings, and constants for HPO. |
 | `ml_tool.hpo.kernels_numba` | 1304 | 0 | 0 | Numba-accelerated math, GP kernel, and NSGA-II MACE primitives. |
-| `ml_tool.hpo.space` | 87 | 2 | 0 | Hyperparameter specification and normalised search space. |
-| `ml_tool.hpo.math_utils` | 566 | 0 | 1 | Pure-NumPy GP kernels, input/output warping, and NSGA-II fallbacks. |
-| `ml_tool.hpo.gp` | 301 | 0 | 0 | Anisotropic ARD Matern-5/2 + linear kernel Gaussian Process surrogate. |
-| `ml_tool.hpo.optimizer` | 655 | 1 | 3 | HEBO optimizer, paired CRN LCB objective, and seed-grouped CV. |
+| `ml_tool.hpo.space` | 86 | 2 | 0 | Hyperparameter specification and normalised search space. |
+| `ml_tool.hpo.math_utils` | 561 | 0 | 1 | Pure-NumPy GP kernels, input/output warping, and NSGA-II fallbacks. |
+| `ml_tool.hpo.gp` | 300 | 0 | 0 | Anisotropic ARD Matern-5/2 + linear kernel Gaussian Process surrogate. |
+| `ml_tool.hpo.optimizer` | 654 | 1 | 3 | HEBO optimizer, paired CRN LCB objective, and seed-grouped CV. |
 | `ml_tool.early_stopping` | 314 | 3 | 4 | Framework-free early stopping following Lightning's evaluation order. |
 | `ml_tool.acceleration` | 1111 | 5 | 8 | Modular GPU attention, kernel, quantization and torch.compile helpers. |
 
@@ -175,7 +175,7 @@ Hugging Face Trainer integration helpers for :mod:`ml_tool.techniques`.
 
 Shared types, optional Numba/SciPy bindings, and constants for HPO.
 
-*Source:* `src/ml_tool/hpo/_base.py` (51 lines)
+*Source:* `src/ml_tool/hpo/_base.py` (71 lines)
 
 ## `ml_tool.hpo.kernels_numba`
 
@@ -187,7 +187,7 @@ Numba-accelerated math, GP kernel, and NSGA-II MACE primitives.
 
 Hyperparameter specification and normalised search space.
 
-*Source:* `src/ml_tool/hpo/space.py` (87 lines)
+*Source:* `src/ml_tool/hpo/space.py` (86 lines)
 
 ### Classes
 
@@ -208,7 +208,7 @@ Hyperparameter specification and normalised search space.
 
 Pure-NumPy GP kernels, input/output warping, and NSGA-II fallbacks.
 
-*Source:* `src/ml_tool/hpo/math_utils.py` (566 lines)
+*Source:* `src/ml_tool/hpo/math_utils.py` (561 lines)
 
 ### Functions
 
@@ -218,13 +218,13 @@ Pure-NumPy GP kernels, input/output warping, and NSGA-II fallbacks.
 
 Anisotropic ARD Matern-5/2 + linear kernel Gaussian Process surrogate.
 
-*Source:* `src/ml_tool/hpo/gp.py` (301 lines)
+*Source:* `src/ml_tool/hpo/gp.py` (300 lines)
 
 ## `ml_tool.hpo.optimizer`
 
 HEBO optimizer, paired CRN LCB objective, and seed-grouped CV.
 
-*Source:* `src/ml_tool/hpo/optimizer.py` (655 lines)
+*Source:* `src/ml_tool/hpo/optimizer.py` (654 lines)
 
 ### Classes
 

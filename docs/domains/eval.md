@@ -3,15 +3,16 @@
 > Classification, ordinal, regression, and probabilistic metrics, paired bootstrap confidence intervals, and multi-stage cascade benchmarking.
 
 - **Namespace:** `kalibrium.eval`
-- **Modules:** `4` · **Classes:** `8` · **Functions:** `20` · **Lines:** `2,844`
+- **Modules:** `5` · **Classes:** `12` · **Functions:** `20` · **Lines:** `3,518`
 
 ## Overview
 
 | Module | Lines | Classes | Functions | Summary |
 |---|---:|---:|---:|---|
 | `ml_tool.evaluation` | 534 | 0 | 4 | Per-split evaluation: metrics, confusion, calibration and the split folder. |
-| `ml_tool.metrics` | 811 | 0 | 12 | Classification, ordinal, probabilistic, regression and grouped metrics. |
-| `ml_tool.bootstrap_stats` | 140 | 0 | 3 | Bootstrap confidence intervals for classification metrics. |
+| `ml_tool.metrics` | 835 | 0 | 12 | Classification, ordinal, probabilistic, regression and grouped metrics. |
+| `ml_tool.bootstrap_stats` | 151 | 0 | 3 | Bootstrap confidence intervals for classification metrics. |
+| `ml_tool.significance` | 639 | 4 | 0 | Statistical significance testing and multiple-testing correction. |
 | `ml_tool.pipeline_benchmark` | 1359 | 8 | 1 | Benchmark a multi-stage cascade instead of a single model. |
 
 ## `ml_tool.evaluation`
@@ -31,7 +32,7 @@ Per-split evaluation: metrics, confusion, calibration and the split folder.
 
 Classification, ordinal, probabilistic, regression and grouped metrics.
 
-*Source:* `src/ml_tool/metrics.py` (811 lines)
+*Source:* `src/ml_tool/metrics.py` (835 lines)
 
 ### Functions
 
@@ -52,13 +53,43 @@ Classification, ordinal, probabilistic, regression and grouped metrics.
 
 Bootstrap confidence intervals for classification metrics.
 
-*Source:* `src/ml_tool/bootstrap_stats.py` (140 lines)
+*Source:* `src/ml_tool/bootstrap_stats.py` (151 lines)
 
 ### Functions
 
 - **`confusion_from_split(run_dir, split)`**: Load ``<run_dir>/<split>/confusion.csv`` as (matrix, labels).
 - **`metrics_from_confusion(matrix, labels)`**: Hard-label metrics from a confusion matrix.
 - **`bootstrap_ci(matrix, labels, metric, *, n_boot, level, seed)`**: Return a percentile bootstrap interval for one confusion-based metric.
+
+## `ml_tool.significance`
+
+Statistical significance testing and multiple-testing correction.
+
+*Source:* `src/ml_tool/significance.py` (639 lines)
+
+### Classes
+
+#### `class ComparisonResult` — Outcome of a single paired statistical comparison (``delta = b - a``).
+
+- `to_dict()`
+
+#### `class MultipleTestResult` — Adjusted p-values and rejection flags across multiple comparisons.
+
+- `to_dict()`
+
+#### `class PairedSignificanceTester` — Run paired model comparisons for tabular, grouped, and time-series losses.
+
+- `paired_t(loss_a, loss_b, *, groups, name)`: Two-sided paired Student-t test (optionally aggregated by group).
+- `diebold_mariano(loss_a, loss_b, *, horizon, max_lag, small_sample, name)`: Diebold-Mariano (1995) test with Newey-West HAC variance.
+- `wilcoxon(loss_a, loss_b, *, groups, name)`: Non-parametric Wilcoxon signed-rank test on paired differences.
+- `permutation(loss_a, loss_b, *, groups, block_size, n_perm, name)`: Paired sign-flip permutation test at row, group, or block level.
+- `bootstrap(loss_a, loss_b, *, groups, block_size, n_boot, name)`: Paired percentile bootstrap CI (supports cluster and block resampling).
+- `compare_all(loss_a, loss_b, *, horizon, groups, block_size, n_resamples, name)`: Run parametric, HAC, non-parametric, and resampling comparisons.
+
+#### `class MultipleTestingAdjuster` — Adjust p-values across multiple hypotheses (Holm-Bonferroni or BH-FDR).
+
+- `adjust_p_values(p_values)`: Return adjusted p-values in the original input order.
+- `adjust(comparisons)`: Apply multiple-testing correction to a sequence of comparison results.
 
 ## `ml_tool.pipeline_benchmark`
 

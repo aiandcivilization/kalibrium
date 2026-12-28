@@ -3,13 +3,13 @@
 > Probability calibration (temperature, Platt, isotonic), split & CQR conformal prediction, quantile regression averaging (QRA), thresholds, and post-processing pipelines.
 
 - **Namespace:** `kalibrium.uncertainty`
-- **Modules:** `6` · **Classes:** `21` · **Functions:** `36` · **Lines:** `3,876`
+- **Modules:** `6` · **Classes:** `21` · **Functions:** `36` · **Lines:** `3,885`
 
 ## Overview
 
 | Module | Lines | Classes | Functions | Summary |
 |---|---:|---:|---:|---|
-| `ml_tool.calibration` | 936 | 9 | 7 | Probability calibration: temperature, Platt and isotonic scaling. |
+| `ml_tool.calibration` | 945 | 9 | 7 | Probability calibration: temperature, Platt and isotonic scaling. |
 | `ml_tool.conformal` | 1138 | 7 | 8 | Conformal prediction: split classification and split / CQR regression. |
 | `ml_tool.probabilistic` | 818 | 1 | 16 | Probabilistic forecasting: quantile models, QRA, CRPS, PIT and coverage. |
 | `ml_tool.thresholds` | 432 | 1 | 3 | Per-class multiplicative thresholds for multiclass probabilities. |
@@ -20,7 +20,7 @@
 
 Probability calibration: temperature, Platt and isotonic scaling.
 
-*Source:* `src/ml_tool/calibration.py` (936 lines)
+*Source:* `src/ml_tool/calibration.py` (945 lines)
 
 ### Classes
 

@@ -49,6 +49,7 @@ nav:
   - Home: index.md
   - Guides:
       - Feature Selection & Causality: feature-selection.md
+      - References & arXiv Papers: references.md
       - Architecture Audit: architecture-audit.md
   - Domains & API:
       - API Index: api-reference.md

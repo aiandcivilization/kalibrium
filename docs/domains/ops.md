@@ -3,7 +3,7 @@
 > SQLite run tracking, Hugging Face Hub publishing policy, checkpoint release, Google Colab runner, and project scaffolding.
 
 - **Namespace:** `kalibrium.ops`
-- **Modules:** `10` · **Classes:** `12` · **Functions:** `54` · **Lines:** `4,573`
+- **Modules:** `10` · **Classes:** `12` · **Functions:** `54` · **Lines:** `4,637`
 
 ## Overview
 
@@ -12,12 +12,12 @@
 | `ml_tool.tracking` | 848 | 2 | 0 | Run tracking: runs, metrics, artifacts and checkpoints in a project store. |
 | `ml_tool.hub` | 1195 | 3 | 11 | Hugging Face Hub export and import for an ml-cli project. |
 | `ml_tool.checkpoint_publication` | 334 | 2 | 0 | Release policy for publishing one ML checkpoint to the Hugging Face Hub. |
-| `ml_tool.remote.errors` | 167 | 2 | 0 | Shared imports, constants, and exception helpers for remote Colab runs. |
+| `ml_tool.remote.errors` | 213 | 2 | 0 | Shared imports, constants, and exception helpers for remote Colab runs. |
 | `ml_tool.remote.driver` | 338 | 0 | 18 | Subprocess wrapper around ``gpu-cli --provider colab``. |
-| `ml_tool.remote.guards` | 193 | 1 | 5 | Entrypoint planning, dataset resolution, and confidentiality guards. |
-| `ml_tool.remote.bundle` | 271 | 1 | 5 | Wheel building, SQLite snapshotting, and tar bundle assembly. |
+| `ml_tool.remote.guards` | 192 | 1 | 5 | Entrypoint planning, dataset resolution, and confidentiality guards. |
+| `ml_tool.remote.bundle` | 274 | 1 | 5 | Wheel building, SQLite snapshotting, and tar bundle assembly. |
 | `ml_tool.remote.transfer` | 442 | 0 | 2 | Idempotent run export/import between SQLite stores. |
-| `ml_tool.remote.runner` | 648 | 1 | 12 | Remote state tracking, job polling, execution orchestration, and CLI entrypoint. |
+| `ml_tool.remote.runner` | 664 | 1 | 12 | Remote state tracking, job polling, execution orchestration, and CLI entrypoint. |
 | `ml_tool.scaffold` | 137 | 0 | 1 | Project scaffolding: canonical layout, study files and starter source. |
 
 ## `ml_tool.tracking`
@@ -97,7 +97,7 @@ Release policy for publishing one ML checkpoint to the Hugging Face Hub.
 
 Shared imports, constants, and exception helpers for remote Colab runs.
 
-*Source:* `src/ml_tool/remote/errors.py` (167 lines)
+*Source:* `src/ml_tool/remote/errors.py` (213 lines)
 
 ### Classes
 
@@ -136,7 +136,7 @@ Subprocess wrapper around ``gpu-cli --provider colab``.
 
 Entrypoint planning, dataset resolution, and confidentiality guards.
 
-*Source:* `src/ml_tool/remote/guards.py` (193 lines)
+*Source:* `src/ml_tool/remote/guards.py` (192 lines)
 
 ### Classes
 
@@ -156,7 +156,7 @@ Entrypoint planning, dataset resolution, and confidentiality guards.
 
 Wheel building, SQLite snapshotting, and tar bundle assembly.
 
-*Source:* `src/ml_tool/remote/bundle.py` (271 lines)
+*Source:* `src/ml_tool/remote/bundle.py` (274 lines)
 
 ### Classes
 
@@ -185,7 +185,7 @@ Idempotent run export/import between SQLite stores.
 
 Remote state tracking, job polling, execution orchestration, and CLI entrypoint.
 
-*Source:* `src/ml_tool/remote/runner.py` (648 lines)
+*Source:* `src/ml_tool/remote/runner.py` (664 lines)
 
 ### Classes
 

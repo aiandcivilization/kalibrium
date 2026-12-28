@@ -27,6 +27,7 @@ DOMAINS: list[tuple[str, str, str, list[str]]] = [
             "datasets",
             "configs",
             "splits",
+            "leakage_audit",
             "hashing",
             "store",
             "ontology",
@@ -95,7 +96,7 @@ DOMAINS: list[tuple[str, str, str, list[str]]] = [
         "eval",
         "Evaluation & Metrics",
         "Classification, ordinal, regression, and probabilistic metrics, paired bootstrap confidence intervals, and multi-stage cascade benchmarking.",
-        ["evaluation", "metrics", "bootstrap_stats", "pipeline_benchmark"],
+        ["evaluation", "metrics", "bootstrap_stats", "significance", "pipeline_benchmark"],
     ),
     (
         "viz",
@@ -313,6 +314,7 @@ def build_all() -> None:
         "- https://aiandcivilization.github.io/kalibrium/",
         "- [docs/architecture-audit.md](docs/architecture-audit.md): critical modularity review & refactoring roadmap.",
         "- [docs/feature-selection.md](docs/feature-selection.md): 3-stage pipeline replacing PPS matrices.",
+        "- [docs/references.md](docs/references.md): 36 verified arXiv papers and peer-reviewed foundations.",
         "",
         "## Domains",
     ]

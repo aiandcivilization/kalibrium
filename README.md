@@ -129,5 +129,6 @@ uv run --extra docs mkdocs serve  # preview docs site locally
 | [`docs/api-reference.md`](docs/api-reference.md) | Master index linking all 9 auto-generated domain pages (`docs/domains/*.md`) |
 | [`docs/architecture-audit.md`](docs/architecture-audit.md) | Critical modularity review (files > 1,500 lines & refactoring roadmap) |
 | [`docs/feature-selection.md`](docs/feature-selection.md) | 3-stage feature selection pipeline, blind-spot fixes, Polars/DuckDB loading |
+| [`docs/references.md`](docs/references.md) | All 36 verified arXiv papers & peer-reviewed foundations mapped to modules |
 | [`llms.txt`](llms.txt) · [`AGENTS.md`](AGENTS.md) | Complete machine-readable index and conventions for AI agents |
 | [`LICENSE`](LICENSE) | MIT License |

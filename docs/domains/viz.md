@@ -3,20 +3,20 @@
 > Editorial matplotlib style engine, static study charts, imbalance/overfitting/probabilistic diagnostic plots, cascade charts, and galleries.
 
 - **Namespace:** `kalibrium.viz`
-- **Modules:** `12` · **Classes:** `0` · **Functions:** `85` · **Lines:** `6,934`
+- **Modules:** `12` · **Classes:** `0` · **Functions:** `85` · **Lines:** `6,960`
 
 ## Overview
 
 | Module | Lines | Classes | Functions | Summary |
 |---|---:|---:|---:|---|
 | `ml_tool.plot_style` | 1406 | 0 | 50 | One editorial style engine for every ml-cli chart. |
-| `ml_tool.viz_plots.common` | 243 | 0 | 1 | Shared imports, style re-exports, and headline chart for ``ml_tool.plots``. |
-| `ml_tool.viz_plots.confusion` | 290 | 0 | 2 | Confusion matrix panels and side-by-side comparison charts. |
-| `ml_tool.viz_plots.classification` | 625 | 0 | 3 | Period metric trends, per-class bars, and class distributions. |
-| `ml_tool.viz_plots.calibration` | 429 | 0 | 3 | Reliability diagrams, conformal coverage curves, and set-size histograms. |
-| `ml_tool.viz_plots.comparison` | 810 | 0 | 5 | Learning curves, leaderboards, stacked shares, dataset diffs, and benchmarks. |
-| `ml_tool.viz_ml.imbalance` | 555 | 0 | 3 | Imbalance diagnostics, confusion triples, and class-weight charts. |
-| `ml_tool.viz_ml.overfitting` | 432 | 0 | 3 | Overfitting curves, CV fold stability, and adversarial validation plots. |
+| `ml_tool.viz_plots.common` | 240 | 0 | 1 | Shared imports, style re-exports, and headline chart for ``ml_tool.plots``. |
+| `ml_tool.viz_plots.confusion` | 297 | 0 | 2 | Confusion matrix panels and side-by-side comparison charts. |
+| `ml_tool.viz_plots.classification` | 632 | 0 | 3 | Period metric trends, per-class bars, and class distributions. |
+| `ml_tool.viz_plots.calibration` | 437 | 0 | 3 | Reliability diagrams, conformal coverage curves, and set-size histograms. |
+| `ml_tool.viz_plots.comparison` | 819 | 0 | 5 | Learning curves, leaderboards, stacked shares, dataset diffs, and benchmarks. |
+| `ml_tool.viz_ml.imbalance` | 554 | 0 | 3 | Imbalance diagnostics, confusion triples, and class-weight charts. |
+| `ml_tool.viz_ml.overfitting` | 431 | 0 | 3 | Overfitting curves, CV fold stability, and adversarial validation plots. |
 | `ml_tool.viz_ml.probabilistic` | 686 | 0 | 7 | Predicted-vs-actual, residual, interval coverage, PIT, and pinball plots. |
 | `ml_tool.plots_pipeline` | 831 | 0 | 5 | Charts for a multi-stage cascade benchmark. |
 | `ml_tool.plots_gallery` | 291 | 0 | 2 | End-to-end gallery of every chart in :mod:`ml_tool.plots`. |
@@ -85,7 +85,7 @@ One editorial style engine for every ml-cli chart.
 
 Shared imports, style re-exports, and headline chart for ``ml_tool.plots``.
 
-*Source:* `src/ml_tool/viz_plots/common.py` (243 lines)
+*Source:* `src/ml_tool/viz_plots/common.py` (240 lines)
 
 ### Functions
 
@@ -95,7 +95,7 @@ Shared imports, style re-exports, and headline chart for ``ml_tool.plots``.
 
 Confusion matrix panels and side-by-side comparison charts.
 
-*Source:* `src/ml_tool/viz_plots/confusion.py` (290 lines)
+*Source:* `src/ml_tool/viz_plots/confusion.py` (297 lines)
 
 ### Functions
 
@@ -106,7 +106,7 @@ Confusion matrix panels and side-by-side comparison charts.
 
 Period metric trends, per-class bars, and class distributions.
 
-*Source:* `src/ml_tool/viz_plots/classification.py` (625 lines)
+*Source:* `src/ml_tool/viz_plots/classification.py` (632 lines)
 
 ### Functions
 
@@ -118,7 +118,7 @@ Period metric trends, per-class bars, and class distributions.
 
 Reliability diagrams, conformal coverage curves, and set-size histograms.
 
-*Source:* `src/ml_tool/viz_plots/calibration.py` (429 lines)
+*Source:* `src/ml_tool/viz_plots/calibration.py` (437 lines)
 
 ### Functions
 
@@ -130,7 +130,7 @@ Reliability diagrams, conformal coverage curves, and set-size histograms.
 
 Learning curves, leaderboards, stacked shares, dataset diffs, and benchmarks.
 
-*Source:* `src/ml_tool/viz_plots/comparison.py` (810 lines)
+*Source:* `src/ml_tool/viz_plots/comparison.py` (819 lines)
 
 ### Functions
 
@@ -144,7 +144,7 @@ Learning curves, leaderboards, stacked shares, dataset diffs, and benchmarks.
 
 Imbalance diagnostics, confusion triples, and class-weight charts.
 
-*Source:* `src/ml_tool/viz_ml/imbalance.py` (555 lines)
+*Source:* `src/ml_tool/viz_ml/imbalance.py` (554 lines)
 
 ### Functions
 
@@ -156,7 +156,7 @@ Imbalance diagnostics, confusion triples, and class-weight charts.
 
 Overfitting curves, CV fold stability, and adversarial validation plots.
 
-*Source:* `src/ml_tool/viz_ml/overfitting.py` (432 lines)
+*Source:* `src/ml_tool/viz_ml/overfitting.py` (431 lines)
 
 ### Functions
 

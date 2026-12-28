@@ -8,6 +8,7 @@
 - https://aiandcivilization.github.io/kalibrium/
 - [docs/architecture-audit.md](docs/architecture-audit.md): critical modularity review & refactoring roadmap.
 - [docs/feature-selection.md](docs/feature-selection.md): 3-stage pipeline replacing PPS matrices.
+- [docs/references.md](docs/references.md): 36 verified arXiv papers and peer-reviewed foundations.
 
 ## Domains
 ### Data & Splits (`docs/domains/data.md`)
@@ -15,7 +16,8 @@ Datasets, YAML configs, purged chronological splits, hashing, SQLite store, and 
 - ml_tool.dataset: Fold, Dataset, keep_groups_together_across
 - ml_tool.datasets: read_table, profile, add_version, load, checkout, diff
 - ml_tool.configs: load_yaml, loads_yaml, dump_yaml, deep_merge, apply_overrides, resolve_inheritance, load_layers, flatten, add, resolve_config
-- ml_tool.splits: SplitError, SplitPlan, ExplicitSplitter, RandomSplitter, TemporalSplitter, PurgedTimeSeriesSplitter, WalkForwardSplitter, KFoldSplitter, fold_frame, split_frame
+- ml_tool.splits: SplitError, SplitPlan, ExplicitSplitter, RandomSplitter, TemporalSplitter, PurgedTimeSeriesSplitter, WalkForwardSplitter, KFoldSplitter, MultilabelStratifiedKFoldSplitter, PanelTimeSeriesSplitter
+- ml_tool.leakage_audit: LeakageFinding, LeakageReport, LeakageAuditor
 - ml_tool.hashing: file_sha256, text_sha256, schema_json, row_hashes, dataset_digest
 - ml_tool.store: ProjectNotFound, Store, now_iso, find_root
 - ml_tool.ontology: RunStatus, RunKind, DatasetRole, ColumnSchema, Dataset, DatasetVersion, ConfigVersion, MetricValue, Checkpoint, Run
@@ -71,6 +73,7 @@ Classification, ordinal, regression, and probabilistic metrics, paired bootstrap
 - ml_tool.evaluation: toon_text, evaluate_split, split_metrics_frame, build_run_toon
 - ml_tool.metrics: classification_metrics, per_class_metrics, confusion, probabilistic_metrics, regression_metrics, pinball_loss, winkler_score, bootstrap_ci, group_bootstrap_ci, wilson_interval
 - ml_tool.bootstrap_stats: confusion_from_split, metrics_from_confusion, bootstrap_ci
+- ml_tool.significance: ComparisonResult, MultipleTestResult, PairedSignificanceTester, MultipleTestingAdjuster
 - ml_tool.pipeline_benchmark: StageOutput, Stage, FunctionStage, CascadePipeline, GlobalStats, StageStats, PipelineReport, PipelineBenchmark, from_predictions
 
 ### Visualization (`docs/domains/viz.md`)

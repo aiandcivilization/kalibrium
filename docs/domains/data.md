@@ -3,7 +3,7 @@
 > Datasets, YAML configs, purged chronological splits, hashing, SQLite store, and ontology.
 
 - **Namespace:** `kalibrium.data`
-- **Modules:** `9` · **Classes:** `24` · **Functions:** `44` · **Lines:** `4,156`
+- **Modules:** `10` · **Classes:** `29` · **Functions:** `45` · **Lines:** `4,987`
 
 ## Overview
 
@@ -12,7 +12,8 @@
 | `ml_tool.dataset` | 387 | 2 | 1 | One dataset and the splits you can draw from it, in one object. |
 | `ml_tool.datasets` | 729 | 0 | 6 | Dataset versions: content-addressed snapshots, loading, diff and checkout. |
 | `ml_tool.configs` | 327 | 0 | 12 | YAML configuration versions: deep merge, dotted overrides, diff and restore. |
-| `ml_tool.splits` | 1158 | 8 | 7 | Dataset splitting: explicit files, random holdout and temporal holdout. |
+| `ml_tool.splits` | 1418 | 10 | 8 | Dataset splitting: explicit files, random holdout and temporal holdout. |
+| `ml_tool.leakage_audit` | 571 | 3 | 0 | Unified dataset leakage, causality, temporality, and drift auditor. |
 | `ml_tool.hashing` | 132 | 0 | 5 | Content hashing for datasets, files and configuration text. |
 | `ml_tool.store` | 786 | 2 | 2 | SQLite store of an ML project (``.ml/ml.sqlite``) and project root discovery. |
 | `ml_tool.ontology` | 200 | 12 | 0 | Pydantic V2 ontology of an ML project. |
@@ -92,7 +93,7 @@ YAML configuration versions: deep merge, dotted overrides, diff and restore.
 
 Dataset splitting: explicit files, random holdout and temporal holdout.
 
-*Source:* `src/ml_tool/splits.py` (1158 lines)
+*Source:* `src/ml_tool/splits.py` (1418 lines)
 
 ### Classes
 
@@ -130,8 +131,18 @@ Dataset splitting: explicit files, random holdout and temporal holdout.
 - `fold_summaries(frame, *, target_col)`: Return fold sizes and target shares using vectorized NumPy without copying DataFrames.
 - `split(frame)`: Fold 0 as a plain holdout, so a k-fold splitter drops into a holdout API.
 
+#### `class MultilabelStratifiedKFoldSplitter` — Iterative stratification for multi-label datasets (Sechidis et al., 2011).
+
+- `folds(frame)`
+- `split(frame)`
+
+#### `class PanelTimeSeriesSplitter` — Chronological purged splitter for multi-entity panel time series.
+
+- `split(frame)`: Return chronological panel splits (plus optional ``test_unseen_groups``).
+
 ### Functions
 
+- **`recommend_splitter(dataset_kind, *, time_col, group_col, stratify, label_cols, horizon, embargo, n_splits,...)`**: Return a leak-safe default splitter matching ``dataset_kind``.
 - **`fold_frame(frame, *, n_splits, shuffle, seed, stratify, group_col, key_col)`**: Shortcut for :class:`KFoldSplitter`: one ``{"train", "valid"}`` per fold.
 - **`split_frame(frame, method, test_size, valid_size, seed, stratify, group_col, time_col, key_col, cal...)`**: Split one frame with the named method.
 - **`read_source(store, source)`**: Read one dataset ref (``name@v2``) or one CSV/parquet path.
@@ -139,6 +150,29 @@ Dataset splitting: explicit files, random holdout and temporal holdout.
 - **`audit_temporal_split(parts, *, time_col, frame, min_gap, by_timestamp)`**: Audit chronological order and gap between split roles to catch leaks.
 - **`describe_splits(parts)`**: One row per role: size, share, first and last index.
 - **`write_splits(parts, directory, plan)`**: Write one parquet per role plus ``split.yaml`` into ``directory``.
+
+## `ml_tool.leakage_audit`
+
+Unified dataset leakage, causality, temporality, and drift auditor.
+
+*Source:* `src/ml_tool/leakage_audit.py` (571 lines)
+
+### Classes
+
+#### `class LeakageFinding` — One leakage, causality, balance, or distribution-shift finding.
+
+- `to_dict()`
+
+#### `class LeakageReport` — Aggregated outcome from :class:`LeakageAuditor.audit`.
+
+- `n_errors()`
+- `n_warnings()`
+- `raise_for_errors()`: Raise ``ValueError`` summarizing every blocking leakage error.
+- `to_dict()`
+
+#### `class LeakageAuditor` — Audit splits and features for leakage, causality violations, and drift.
+
+- `audit(parts, *, source)`: Execute all applicable leakage, causality, and shift checks.
 
 ## `ml_tool.hashing`
 
