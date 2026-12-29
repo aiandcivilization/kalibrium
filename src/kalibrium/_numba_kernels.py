@@ -239,12 +239,70 @@ def get_kernels() -> dict[str, Any] | None:
             out_hi[i] = new_hi
         return out_lo, out_hi
 
+    @njit(cache=True, fastmath=False)
+    def rolling_conformal_cqr_asym_nb(
+        y: np.ndarray,
+        lo: np.ndarray,
+        hi: np.ndarray,
+        active_mask: np.ndarray,
+        window: int,
+        alpha: float,
+        has_clip_min: bool,
+        clip_min: float,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Asymmetric causal rolling split-CQR using strictly past ``window`` rows.
+
+        Fits separate lower (``lo - y``) and upper (``y - hi``) tail adjustments
+        at level ``1 - alpha / 2`` so skewed distributions (e.g. balancing prices
+        and signed energy activations) stay well calibrated on both tails.
+        """
+        n = y.size
+        out_lo = lo.copy()
+        out_hi = hi.copy()
+        tail_level = 1.0 - alpha * 0.5
+        for i in range(n):
+            if not active_mask[i]:
+                continue
+            start = i - window
+            if start < 0:
+                start = 0
+            span = i - start
+            if span < 5:
+                continue
+            buf_lo = np.empty(span, dtype=np.float64)
+            buf_hi = np.empty(span, dtype=np.float64)
+            m = 0
+            for j in range(start, i):
+                if active_mask[j]:
+                    buf_lo[m] = lo[j] - y[j]
+                    buf_hi[m] = y[j] - hi[j]
+                    m += 1
+            if m < 5:
+                continue
+            s_lo = np.sort(buf_lo[:m])
+            s_hi = np.sort(buf_hi[:m])
+            q_rank = int(np.ceil((m + 1) * tail_level)) - 1
+            if q_rank < 0:
+                q_rank = 0
+            elif q_rank >= m:
+                q_rank = m - 1
+            new_lo = lo[i] - s_lo[q_rank]
+            new_hi = hi[i] + s_hi[q_rank]
+            if has_clip_min and new_lo < clip_min:
+                new_lo = clip_min
+            if new_hi < new_lo:
+                new_hi = new_lo
+            out_lo[i] = new_lo
+            out_hi[i] = new_hi
+        return out_lo, out_hi
+
     _CACHE = {
         "pinball_loss_nb": pinball_loss_nb,
         "winkler_score_nb": winkler_score_nb,
         "confusion_metric_batch_nb": confusion_metric_batch_nb,
         "bin_stats_nb": bin_stats_nb,
         "rolling_conformal_cqr_nb": rolling_conformal_cqr_nb,
+        "rolling_conformal_cqr_asym_nb": rolling_conformal_cqr_asym_nb,
     }
     return _CACHE
 
