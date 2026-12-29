@@ -3,6 +3,7 @@
 from kalibrium import (
     configs,
     dataset,
+    dataset_delta,
     datasets,
     hashing,
     layout,
@@ -16,6 +17,7 @@ from kalibrium import (
 __all__ = [
     "configs",
     "dataset",
+    "dataset_delta",
     "datasets",
     "hashing",
     "layout",
