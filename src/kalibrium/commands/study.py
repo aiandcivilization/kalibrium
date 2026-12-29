@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Annotated, Any
 
 import typer
+
 from kalibrium import configs, layout, scaffold
 from kalibrium.commands.shared import (
     _emit,
@@ -236,6 +237,74 @@ def experiment_show(
             "graphs": str(folder / layout.GRAPHS_DIRNAME),
             "runs": runs,
             "aliases": aliases,
+        }
+    )
+
+
+@experiment_app.command("clone")
+def experiment_clone(
+    src: Annotated[str, typer.Argument(help="Source experiment folder name")],
+    dst: Annotated[
+        str,
+        typer.Argument(help="New experiment folder name (e.g. 02_de50hz_wind_blend)"),
+    ],
+    hypothesis: str = typer.Option(
+        "", "--hypothesis", help="Hypothesis for the new experiment"
+    ),
+    idea: list[str] = typer.Option(
+        [], "--idea", help="ML ontology idea ID(s), e.g. I02"
+    ),
+    arxiv: list[str] = typer.Option(
+        [], "--arxiv", help="arXiv ID(s) inspiring this clone"
+    ),
+    set_override: list[str] = typer.Option(
+        [], "--set", help="Dotted YAML override, e.g. model.params.depth=8"
+    ),
+) -> None:
+    """Clone an experiment's config.yaml into a new canonical folder without modifying the source."""
+    from kalibrium.exp_schema import clone_experiment_folder
+
+    store = _store()
+    try:
+        out = clone_experiment_folder(
+            store.root,
+            src,
+            dst,
+            hypothesis=hypothesis,
+            idea_ids=idea or None,
+            arxiv_ids=arxiv or None,
+            overrides=set_override or None,
+        )
+    except (FileNotFoundError, FileExistsError, ValueError) as exc:
+        _fail(str(exc), next_command="kalibrium experiment list")
+    _emit(out)
+
+
+@experiment_app.command("validate")
+def experiment_validate(
+    config_path: Annotated[Path, typer.Argument(help="Path to experiment config.yaml")],
+) -> None:
+    """Resolve ``extends:`` chains and validate an experiment config against the typed contract."""
+    from pydantic import ValidationError
+
+    from kalibrium.exp_schema import load_and_validate_experiment_config
+
+    target = config_path if config_path.is_absolute() else Path.cwd() / config_path
+    try:
+        parsed = load_and_validate_experiment_config(target)
+    except (FileNotFoundError, ValueError, ValidationError) as exc:
+        _fail(str(exc), next_command="check extends: paths and required sections")
+    _emit(
+        {
+            "status": "ok",
+            "experiment": parsed.experiment.name,
+            "domain": parsed.experiment.domain,
+            "primary_metric": parsed.experiment.primary_metric,
+            "model_family": parsed.model.family,
+            "target_column": parsed.data.target_column,
+            "forbidden_cols": parsed.data.forbidden_cols,
+            "walk_forward": parsed.walk_forward.enabled,
+            "conformal_asym": parsed.conformal.asymmetric,
         }
     )
 
