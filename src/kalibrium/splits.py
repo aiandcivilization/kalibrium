@@ -1414,14 +1414,14 @@ def write_splits(
     plan: SplitPlan | None = None,
 ) -> dict[str, Any]:
     """Write one parquet per role plus ``split.yaml`` into ``directory``."""
-    from kalibrium import configs
+    from kalibrium import configs, datasets
 
     target = Path(directory)
     target.mkdir(parents=True, exist_ok=True)
     files: list[str] = []
     for role, frame in parts.items():
         path = target / f"{role}.parquet"
-        frame.write_parquet(path)
+        datasets.write_parquet_atomic(frame, path)
         files.append(path.name)
     summary = describe_splits(parts)
     payload = {

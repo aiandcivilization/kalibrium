@@ -9,6 +9,8 @@ rows is a no-op.
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from collections import Counter, defaultdict
 from collections.abc import Sequence
 from datetime import date, datetime
@@ -26,9 +28,77 @@ if TYPE_CHECKING:
 REL_TOL = 1e-9
 ABS_TOL = 1e-12
 _SAMPLE_ORDER = ("+", "-", "~")
+DEFAULT_PARQUET_ROW_GROUP_SIZE = 65_536
 
 
-# -- reading ---------------------------------------------------------------
+# -- reading & writing -----------------------------------------------------
+def write_parquet_atomic(
+    df: pl.DataFrame,
+    path: str | Path,
+    *,
+    compression: str = "zstd",
+    statistics: bool = True,
+    row_group_size: int | None = DEFAULT_PARQUET_ROW_GROUP_SIZE,
+    dictionary_encoding: bool = False,
+) -> Path:
+    """Write a Parquet file atomically with Zstd compression and statistics.
+
+    Uses a sibling temporary file and ``os.replace`` so an interrupted write
+    never leaves a truncated/corrupted Parquet file on disk.
+
+    Args:
+        df: Frame to write.
+        path: Destination Parquet path.
+        compression: Codec passed to Polars/PyArrow (default ``"zstd"``).
+        statistics: Whether to emit column min/max statistics for row-group
+            pruning (default ``True``).
+        row_group_size: Target rows per row group (default ``65_536``) so
+            predicate pushdown can skip non-matching slices.
+        dictionary_encoding: When ``True``, write via PyArrow with dictionary
+            encoding enabled (smaller & faster on tall long-format tables with
+            repeated strings or rounded floats, e.g. multi-NWP grids). Leave
+            ``False`` (default) for Polars native Rust speed on wide feature
+            matrices.
+
+    Returns:
+        The destination ``Path``.
+    """
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=target.parent,
+        prefix=f".{target.name}.",
+        suffix=".tmp",
+    )
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        if dictionary_encoding:
+            import pyarrow.parquet as pq
+
+            pq.write_table(
+                df.to_arrow(),
+                tmp_path,
+                compression=compression,
+                compression_level=3 if compression == "zstd" else None,
+                use_dictionary=True,
+                write_statistics=statistics,
+                row_group_size=row_group_size,
+            )
+        else:
+            df.write_parquet(
+                tmp_path,
+                compression=compression,  # type: ignore[arg-type]
+                statistics=statistics,
+                row_group_size=row_group_size,
+            )
+        os.replace(tmp_path, target)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
+    return target
+
+
 def _sniff_separator(path: Path) -> str:
     """Return ``;`` or ``,`` by counting delimiters on the first line."""
     with path.open("r", encoding="utf-8-sig", errors="replace") as handle:
@@ -36,13 +106,68 @@ def _sniff_separator(path: Path) -> str:
     return ";" if header.count(";") > header.count(",") else ","
 
 
+def _normalize_columns(columns: Sequence[str] | None) -> list[str] | None:
+    if columns is None:
+        return None
+    return list(dict.fromkeys(col for col in columns if col))
+
+
+def scan_table(path: str | Path, columns: Sequence[str] | None = None) -> pl.LazyFrame:
+    """Return a lazy scan over a Parquet or CSV/TSV file with column validation.
+
+    Uses Polars native ``collect_schema()`` for Parquet files so schema checks
+    and projection/predicate pushdown stay in Rust without importing PyArrow.
+
+    Args:
+        path: File to scan.
+        columns: Optional subset of column names to project.
+
+    Returns:
+        A ``polars.LazyFrame`` ready for filter/select pushdown.
+
+    Raises:
+        ValueError: When the extension is unsupported or a requested column is
+            missing.
+    """
+    table = Path(path)
+    suffix = table.suffix.lower()
+    cols = _normalize_columns(columns)
+    if suffix in {".parquet", ".pq"}:
+        lf = pl.scan_parquet(table, use_statistics=True)
+        if cols is not None:
+            schema_cols = lf.collect_schema().names()
+            missing = [col for col in cols if col not in schema_cols]
+            if missing:
+                raise ValueError(
+                    f"missing column(s) {missing!r} in {table}; available: {schema_cols}"
+                )
+            read_cols = cols if cols else (schema_cols[:1] if schema_cols else None)
+            if read_cols is not None:
+                lf = lf.select(read_cols)
+        return lf
+    if suffix in {".csv", ".txt", ".tsv"}:
+        separator = "\t" if suffix == ".tsv" else _sniff_separator(table)
+        lf = pl.scan_csv(table, separator=separator, encoding="utf8")
+        if cols:
+            header = lf.collect_schema().names()
+            requested = set(cols)
+            selected = [name for name in header if name in requested]
+            if not selected:
+                raise ValueError(
+                    f"none of the requested columns {cols!r} are present in {table}"
+                )
+            lf = lf.select(selected)
+        return lf
+    raise ValueError(f"unsupported table format {suffix!r} for {table}")
+
+
 def read_table(path: str | Path, columns: Sequence[str] | None = None) -> pl.DataFrame:
     """Read a CSV (``;`` or ``,`` separator) or a parquet file.
 
     Purpose: Support column projection at the I/O boundary so summary/split
     commands avoid materializing unused wide columns (e.g. text columns).
-    Logic: For parquet files, inspect schema column names first; validate
-    requested columns, and read at least one column when ``columns == []``.
+    Logic: For parquet files, delegate to :func:`scan_table` (Polars native
+    ``collect_schema()`` + projection pushdown) and collect.
 
     Args:
         path: File to read.
@@ -57,24 +182,9 @@ def read_table(path: str | Path, columns: Sequence[str] | None = None) -> pl.Dat
     """
     table = Path(path)
     suffix = table.suffix.lower()
-    cols = (
-        list(dict.fromkeys(col for col in columns if col))
-        if columns is not None
-        else None
-    )
     if suffix in {".parquet", ".pq"}:
-        if cols is not None:
-            import pyarrow.parquet as pq
-
-            schema_cols = pq.read_schema(table).names
-            missing = [col for col in cols if col not in schema_cols]
-            if missing:
-                raise ValueError(
-                    f"missing column(s) {missing!r} in {table}; available: {schema_cols}"
-                )
-            read_cols = cols if cols else (schema_cols[:1] if schema_cols else None)
-            return pl.read_parquet(table, columns=read_cols)
-        return pl.read_parquet(table)
+        return scan_table(table, columns=columns).collect()
+    cols = _normalize_columns(columns)
     if suffix in {".csv", ".txt", ".tsv"}:
         separator = "\t" if suffix == ".tsv" else _sniff_separator(table)
         if cols:
@@ -310,7 +420,7 @@ def add_version(
             f"{target} already exists but is not registered; remove it or use another name"
         )
 
-    df.write_parquet(target)
+    write_parquet_atomic(df, target)
     dataset_profile = profile(
         df,
         target_column=target_column or dataset.target_column,
@@ -354,7 +464,7 @@ def checkout(store: Store, ref: str, out_path: str | Path) -> Path:
         target = store.root / target
     target.parent.mkdir(parents=True, exist_ok=True)
     if target.suffix.lower() in {".parquet", ".pq"}:
-        frame.write_parquet(target)
+        write_parquet_atomic(frame, target)
     elif target.suffix.lower() in {".csv", ".txt", ".tsv"}:
         separator = "\t" if target.suffix.lower() == ".tsv" else ","
         frame.write_csv(target, separator=separator)

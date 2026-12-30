@@ -17,6 +17,8 @@ Inspired by DuckLake / Delta Lake / PyArrow Content-Defined Chunking (CDC):
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -85,18 +87,36 @@ def _version_dir(store_root: Path, name: str, version: int) -> Path:
 
 
 def _write_parquet_zstd(df: pl.DataFrame, path: Path) -> int:
-    """Write Parquet with Zstandard compression and PyArrow CDC when supported."""
+    """Write Parquet atomically with Zstandard compression and PyArrow CDC when supported."""
     path.parent.mkdir(parents=True, exist_ok=True)
     table = df.to_arrow()
+    fd, tmp_name = tempfile.mkstemp(
+        dir=path.parent,
+        prefix=f".{path.name}.",
+        suffix=".tmp",
+    )
+    os.close(fd)
+    tmp_path = Path(tmp_name)
     try:
-        pq.write_table(
-            table,
-            path,
-            compression="zstd",
-            use_content_defined_chunking=True,
-        )
-    except TypeError:
-        pq.write_table(table, path, compression="zstd")
+        try:
+            pq.write_table(
+                table,
+                tmp_path,
+                compression="zstd",
+                write_statistics=True,
+                use_content_defined_chunking=True,
+            )
+        except TypeError:
+            pq.write_table(
+                table,
+                tmp_path,
+                compression="zstd",
+                write_statistics=True,
+            )
+        os.replace(tmp_path, path)
+    except BaseException:
+        tmp_path.unlink(missing_ok=True)
+        raise
     return int(path.stat().st_size)
 
 
