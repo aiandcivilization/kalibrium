@@ -541,15 +541,27 @@ def register_report_root(app: typer.Typer) -> None:
             )
 
         if output:
-            out = frame.copy()
-            for index, name in enumerate(names):
-                out[f"proba_{name}"] = proba[:, index]
-            out["pred"] = [
-                ", ".join(name for i, name in enumerate(names) if row[i] == 1)
-                for row in predicted
-            ]
-            out.to_csv(output, index=False)
-            print(f"wrote {len(out)} rows to {output}")
+            import polars as pl
+
+            out = frame.with_columns(
+                [
+                    pl.Series(f"proba_{name}", proba[:, index])
+                    for index, name in enumerate(names)
+                ]
+                + [
+                    pl.Series(
+                        "pred",
+                        [
+                            ", ".join(
+                                name for i, name in enumerate(names) if row[i] == 1
+                            )
+                            for row in predicted
+                        ],
+                    )
+                ]
+            )
+            out.write_csv(output)
+            print(f"wrote {out.height} rows to {output}")
 
         print(
             toon_encode(
