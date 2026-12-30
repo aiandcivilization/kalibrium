@@ -13,6 +13,11 @@ pipeline designed for both tabular ML and time-series forecasting:
 """
 
 from kalibrium.feature_selection.causal import TigramiteCausalSelector
+from kalibrium.feature_selection.ensemble import EnsembleDecomposer
+from kalibrium.feature_selection.hsic import (
+    DualTargetFeatureSelector,
+    HSICLassoSelector,
+)
 from kalibrium.feature_selection.importance import (
     GroupedPermutationImportance,
     SageImportanceAdapter,
@@ -28,21 +33,30 @@ from kalibrium.feature_selection.redundancy import (
 )
 from kalibrium.feature_selection.schemas import (
     CausalLink,
+    DualSelectionResult,
+    EnsembleAuditReport,
     FeatureAuditReport,
     FeatureCluster,
     ImportanceRow,
+    MemberDiagnostic,
     RedundancyReport,
     SelectionResult,
 )
 
 __all__ = [
     "CausalLink",
+    "DualSelectionResult",
+    "DualTargetFeatureSelector",
+    "EnsembleAuditReport",
+    "EnsembleDecomposer",
     "FeatureAuditPipeline",
     "FeatureAuditReport",
     "FeatureCluster",
     "GroupedPermutationImportance",
+    "HSICLassoSelector",
     "ImportanceRow",
     "MRMRSelector",
+    "MemberDiagnostic",
     "RedundancyPruner",
     "RedundancyReport",
     "SageImportanceAdapter",

@@ -73,6 +73,49 @@ class CausalLink:
 
 
 @dataclass(frozen=True)
+class MemberDiagnostic:
+    """Zero-training residual diagnostic for one non-exchangeable ensemble member."""
+
+    name: str
+    weight: float
+    mu_corr: float
+    mu_xi: float
+    sigma_corr: float
+    sigma_xi: float
+    verdict: str  # "keep_both" | "keep_mu" | "keep_sigma" | "redundant"
+
+
+@dataclass(frozen=True)
+class EnsembleAuditReport:
+    """Output of :class:`EnsembleDecomposer` (inspired by 2309.04452 & 2412.09583)."""
+
+    base_r2_mean_only: float
+    spread_sigma_corr: float
+    spread_sigma_xi: float
+    members: tuple[MemberDiagnostic, ...]
+    keep_for_mu: tuple[str, ...]
+    keep_for_sigma: tuple[str, ...]
+    redundant: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
+class DualSelectionResult:
+    """Separate location (mu) and dispersion (sigma) selections (MIXSAMOS-GB)."""
+
+    mu_selected: tuple[str, ...]
+    sigma_selected: tuple[str, ...]
+    combined_selected: tuple[str, ...]
+    mu_result: SelectionResult
+    sigma_result: SelectionResult
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+@dataclass(frozen=True)
 class FeatureAuditReport:
     """Unified output of :class:`FeatureAuditPipeline`."""
 
