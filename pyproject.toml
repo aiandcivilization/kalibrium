@@ -82,4 +82,4 @@ where = ["src"]
 [tool.setuptools.package-data]
 # Built wheels must ship schema SQL, project templates (including .gitignore),
 # Inter fonts, vendor licences and the bundled store schema.
-kalibrium = ["sql/*.sql", "templates/**/*", "templates/.gitignore", "fonts/*.ttf", "fonts/OFL.txt", "vendor/**/LICENSE"]
+kalibrium = ["sql/*.sql", "templates/**/*", "templates/.gitignore", "fonts/*.ttf", "fonts/OFL.txt", "vendor/**/LICENSE", "forecasting/LICENSE"]

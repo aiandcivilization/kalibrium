@@ -3,7 +3,7 @@
 > Typer command slices and TOON output helpers.
 
 - **Namespace:** `kalibrium`
-- **Modules:** `10` · **Classes:** `1` · **Functions:** `55` · **Lines:** `4,840`
+- **Modules:** `10` · **Classes:** `1` · **Functions:** `57` · **Lines:** `4,921`
 
 ## Overview
 
@@ -15,10 +15,10 @@
 | `kalibrium.commands.hub_cmd` | 257 | 0 | 8 | Hugging Face Hub dataset and checkpoint publishing commands. |
 | `kalibrium.commands.plots` | 210 | 0 | 1 | Root ``kalibrium plot`` dispatcher command. |
 | `kalibrium.commands.plot_renderers` | 403 | 0 | 0 | Chart-rendering handlers invoked by ``kalibrium plot``. |
-| `kalibrium.commands.reports` | 575 | 0 | 8 | Diagnosis reports, interchangeable technique inspection, and inference. |
+| `kalibrium.commands.reports` | 587 | 0 | 8 | Diagnosis reports, interchangeable technique inspection, and inference. |
 | `kalibrium.commands.runs` | 713 | 0 | 11 | Run and checkpoint lifecycle commands (incl. remote Colab execution). |
 | `kalibrium.commands.shared` | 373 | 1 | 0 | Shared CLI helpers: TOON output, error classification, path and table validation. |
-| `kalibrium.commands.study` | 770 | 0 | 10 | Project lifecycle, experiment folders, dataset splits, migration and suggest. |
+| `kalibrium.commands.study` | 839 | 0 | 12 | Project lifecycle, experiment folders, dataset splits, migration and suggest. |
 
 ## `kalibrium.cli`
 
@@ -101,7 +101,7 @@ Chart-rendering handlers invoked by ``kalibrium plot``.
 
 Diagnosis reports, interchangeable technique inspection, and inference.
 
-*Source:* `src/kalibrium/commands/reports.py` (575 lines)
+*Source:* `src/kalibrium/commands/reports.py` (587 lines)
 
 ### Functions
 
@@ -148,13 +148,15 @@ Shared CLI helpers: TOON output, error classification, path and table validation
 
 Project lifecycle, experiment folders, dataset splits, migration and suggest.
 
-*Source:* `src/kalibrium/commands/study.py` (770 lines)
+*Source:* `src/kalibrium/commands/study.py` (839 lines)
 
 ### Functions
 
 - **`experiment_new(name, hypothesis, primary_metric, extends)`**: Create one experiment folder: config, README, results, checkpoints, graphs.
 - **`experiment_list()`**: List the experiment folders with run, checkpoint and graph counts.
 - **`experiment_show(name)`**: Paths and counts of one experiment folder.
+- **`experiment_clone(src, dst, hypothesis, idea, arxiv, set_override)`**: Clone an experiment's config.yaml into a new canonical folder without modifying the source.
+- **`experiment_validate(config_path)`**: Resolve ``extends:`` chains and validate an experiment config against the typed contract.
 - **`split_show(config)`**: Resolve the split of a config and print the size of each role.
 - **`split_folds(source, n_splits, key_col, target, group_col, stratify, shuffle, seed)`**: Draw K train/validation folds and print their sizes and class mix.
 - **`split_make(source, test_size, valid_size, calib_size, method, time_col, group_col, stratify, key_c...)`**: Split one source and write one parquet per role, leak-free for temporal.

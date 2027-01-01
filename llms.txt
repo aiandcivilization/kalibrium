@@ -14,7 +14,7 @@
 ### Data & Splits (`docs/domains/data.md`)
 Datasets, YAML configs, purged chronological splits, hashing, SQLite store, and ontology.
 - kalibrium.dataset: Fold, Dataset, keep_groups_together_across
-- kalibrium.datasets: read_table, profile, add_version, load, checkout, diff
+- kalibrium.datasets: write_parquet_atomic, scan_table, read_table, profile, add_version, load, checkout, diff
 - kalibrium.configs: load_yaml, loads_yaml, dump_yaml, deep_merge, apply_overrides, resolve_inheritance, load_layers, flatten, add, resolve_config
 - kalibrium.splits: SplitError, SplitPlan, ExplicitSplitter, RandomSplitter, TemporalSplitter, PurgedTimeSeriesSplitter, WalkForwardSplitter, KFoldSplitter, MultilabelStratifiedKFoldSplitter, PanelTimeSeriesSplitter
 - kalibrium.leakage_audit: LeakageFinding, LeakageReport, LeakageAuditor
@@ -34,7 +34,7 @@ Feature selection (Chatterjee xi, mRMR, grouped permutation, SAGE, PCMCI), leak-
 - kalibrium.transforms.johnson: JohnsonSUScaler, fit_jsu_shape_slifker_shapiro
 - kalibrium.transforms.pipeline: TransformPipeline
 - kalibrium.feature_selection: 
-- kalibrium.feature_selection.schemas: FeatureCluster, RedundancyReport, SelectionResult, ImportanceRow, CausalLink, FeatureAuditReport
+- kalibrium.feature_selection.schemas: FeatureCluster, RedundancyReport, SelectionResult, ImportanceRow, CausalLink, MemberDiagnostic, EnsembleAuditReport, DualSelectionResult, FeatureAuditReport
 - kalibrium.feature_selection.redundancy: RedundancyPruner, chatterjee_backend, chatterjee_xi, redundancy_matrix
 - kalibrium.feature_selection.mrmr: MRMRSelector
 - kalibrium.feature_selection.importance: GroupedPermutationImportance, SageImportanceAdapter
@@ -73,6 +73,13 @@ Probability calibration (temperature, Platt, isotonic), split & CQR conformal pr
 - kalibrium.thresholds: ThresholdOptimizer, predict_with_thresholds, threshold_vector, optimize_class_thresholds
 - kalibrium.multilabel_thresholds: MultilabelPlattCalibrator, MultilabelThresholdOptimizer, tune_multilabel_thresholds, apply_label_hierarchy
 - kalibrium.postprocess: PostProcessingPipeline
+
+### Probabilistic Forecasting & Recalibration (`docs/domains/forecasting.md`)
+Distribution-free conformal time-series forecasting (AutoARIMA, AutoETS, AutoTheta, AutoMFLES, AutoTBATS, AutoCES, SCUM, intermittent, N-BEATS/N-HiTS, MSSA), Conformal Seasonal Pools (CSP/CSP+/CSP-Ultra), causal leakage audit, ForecastZero recalibration (Scaled CQR, ACI-CQR, recency-GEB quantiles), and calibration benchmark metrics.
+- kalibrium.forecasting: 
+- kalibrium.forecasting.recalibration: RecalibrationResult, ScaledCQRCalibrator, ACICQRCalibrator, recency_geb_quantile
+- kalibrium.forecasting.metrics: amce, relative_wis, band_bloat_ratio, saturation_rate
+- kalibrium.forecasting.causal_audit: 
 
 ### Evaluation & Metrics (`docs/domains/eval.md`)
 Classification, ordinal, regression, and probabilistic metrics, paired bootstrap confidence intervals, and multi-stage cascade benchmarking.
@@ -121,5 +128,5 @@ Typer command slices and TOON output helpers.
 - kalibrium.commands.reports: imbalance_report, proba_report, technique_list, technique_probe, technique_batch_size, technique_params, technique_show, register_report_root
 - kalibrium.commands.runs: run_log, run_list, run_show, run_compare, run_report, run_export, run_import, ckpt_list, ckpt_show, ckpt_alias
 - kalibrium.commands.shared: CliError
-- kalibrium.commands.study: experiment_new, experiment_list, experiment_show, split_show, split_folds, split_make, split_walk_forward, split_audit, migrate_layout_command, register_study_root
+- kalibrium.commands.study: experiment_new, experiment_list, experiment_show, experiment_clone, experiment_validate, split_show, split_folds, split_make, split_walk_forward, split_audit
 

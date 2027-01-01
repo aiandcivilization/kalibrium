@@ -100,6 +100,17 @@ DOMAINS: list[tuple[str, str, str, list[str]]] = [
         ],
     ),
     (
+        "forecasting",
+        "Probabilistic Forecasting & Recalibration",
+        "Distribution-free conformal time-series forecasting (AutoARIMA, AutoETS, AutoTheta, AutoMFLES, AutoTBATS, AutoCES, SCUM, intermittent, N-BEATS/N-HiTS, MSSA), Conformal Seasonal Pools (CSP/CSP+/CSP-Ultra), causal leakage audit, ForecastZero recalibration (Scaled CQR, ACI-CQR, recency-GEB quantiles), and calibration benchmark metrics.",
+        [
+            "forecasting/__init__",
+            "forecasting/recalibration",
+            "forecasting/metrics",
+            "forecasting/causal_audit",
+        ],
+    ),
+    (
         "eval",
         "Evaluation & Metrics",
         "Classification, ordinal, regression, and probabilistic metrics, paired bootstrap confidence intervals, and multi-stage cascade benchmarking.",
@@ -304,7 +315,7 @@ def build_all() -> None:
     index_lines = [
         "# API Reference (auto-generated)",
         "",
-        "Complete AST-generated reference across all **9 domains** of Kalibrium.",
+        f"Complete AST-generated reference across all **{len(DOMAINS)} domains** of Kalibrium.",
         "Regenerate with `uv run scripts/generate_docs.py`.",
         "",
         "| Domain | Namespace | Modules | Classes | Functions | Lines |",

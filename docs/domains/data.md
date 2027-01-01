@@ -3,14 +3,14 @@
 > Datasets, YAML configs, purged chronological splits, hashing, SQLite store, and ontology.
 
 - **Namespace:** `kalibrium.data`
-- **Modules:** `10` · **Classes:** `29` · **Functions:** `45` · **Lines:** `5,015`
+- **Modules:** `10` · **Classes:** `29` · **Functions:** `47` · **Lines:** `5,125`
 
 ## Overview
 
 | Module | Lines | Classes | Functions | Summary |
 |---|---:|---:|---:|---|
 | `kalibrium.dataset` | 387 | 2 | 1 | One dataset and the splits you can draw from it, in one object. |
-| `kalibrium.datasets` | 729 | 0 | 6 | Dataset versions: content-addressed snapshots, loading, diff and checkout. |
+| `kalibrium.datasets` | 839 | 0 | 8 | Dataset versions: content-addressed snapshots, loading, diff and checkout. |
 | `kalibrium.configs` | 327 | 0 | 12 | YAML configuration versions: deep merge, dotted overrides, diff and restore. |
 | `kalibrium.splits` | 1433 | 10 | 8 | Dataset splitting: explicit files, random holdout and temporal holdout. |
 | `kalibrium.leakage_audit` | 584 | 3 | 0 | Unified dataset leakage, causality, temporality, and drift auditor. |
@@ -57,10 +57,12 @@ One dataset and the splits you can draw from it, in one object.
 
 Dataset versions: content-addressed snapshots, loading, diff and checkout.
 
-*Source:* `src/kalibrium/datasets.py` (729 lines)
+*Source:* `src/kalibrium/datasets.py` (839 lines)
 
 ### Functions
 
+- **`write_parquet_atomic(df, path, *, compression, statistics, row_group_size, dictionary_encoding)`**: Write a Parquet file atomically with Zstd compression and statistics.
+- **`scan_table(path, columns)`**: Return a lazy scan over a Parquet or CSV/TSV file with column validation.
 - **`read_table(path, columns)`**: Read a CSV (``;`` or ``,`` separator) or a parquet file.
 - **`profile(df, target_column, date_column)`**: Profile a dataset for storage and for the dataset log.
 - **`add_version(store, name, path, key_columns, target_column, date_column, message)`**: Commit a table as a new immutable dataset version.

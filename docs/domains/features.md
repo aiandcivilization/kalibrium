@@ -3,7 +3,7 @@
 > Feature selection (Chatterjee xi, mRMR, grouped permutation, SAGE, PCMCI), leak-free transforms (standard, robust, log1p, arcsinh, causal, Johnson SU), time-series engineering, regularization, and class imbalance.
 
 - **Namespace:** `kalibrium.features`
-- **Modules:** `18` · **Classes:** `30` · **Functions:** `30` · **Lines:** `5,392`
+- **Modules:** `18` · **Classes:** `33` · **Functions:** `30` · **Lines:** `5,449`
 
 ## Overview
 
@@ -16,8 +16,8 @@
 | `kalibrium.transforms.causal` | 213 | 2 | 0 | Leak-free Prefix@k and Causal(+arcsinh) normalizers (arXiv:2606.09954). |
 | `kalibrium.transforms.johnson` | 179 | 1 | 1 | Non-linear reversible Johnson S_U normalizer (NoRIN, arXiv:2605.10823). |
 | `kalibrium.transforms.pipeline` | 44 | 1 | 0 | Composable transform pipeline with reverse-order inverse transforms. |
-| `kalibrium.feature_selection` | 55 | 0 | 0 | Modular, pluggable feature redundancy, importance, and causal selection. |
-| `kalibrium.feature_selection.schemas` | 89 | 6 | 0 | Typed result schemas for ``kalibrium.feature_selection``. |
+| `kalibrium.feature_selection` | 69 | 0 | 0 | Modular, pluggable feature redundancy, importance, and causal selection. |
+| `kalibrium.feature_selection.schemas` | 132 | 9 | 0 | Typed result schemas for ``kalibrium.feature_selection``. |
 | `kalibrium.feature_selection.redundancy` | 442 | 1 | 3 | Fast redundancy detection: Spearman, Chatterjee's xi, and hybrid clustering. |
 | `kalibrium.feature_selection.mrmr` | 171 | 1 | 0 | Minimum Redundancy Maximum Relevance (mRMR) selector using scikit-learn MI. |
 | `kalibrium.feature_selection.importance` | 232 | 2 | 0 | Model-aware global importance: grouped block permutation and optional SAGE. |
@@ -135,13 +135,13 @@ Composable transform pipeline with reverse-order inverse transforms.
 
 Modular, pluggable feature redundancy, importance, and causal selection.
 
-*Source:* `src/kalibrium/feature_selection/__init__.py` (55 lines)
+*Source:* `src/kalibrium/feature_selection/__init__.py` (69 lines)
 
 ## `kalibrium.feature_selection.schemas`
 
 Typed result schemas for ``kalibrium.feature_selection``.
 
-*Source:* `src/kalibrium/feature_selection/schemas.py` (89 lines)
+*Source:* `src/kalibrium/feature_selection/schemas.py` (132 lines)
 
 ### Classes
 
@@ -158,6 +158,16 @@ Typed result schemas for ``kalibrium.feature_selection``.
 #### `class ImportanceRow` — Global importance estimate for one feature or correlated cluster.
 
 #### `class CausalLink` — One lagged or contemporaneous causal link returned by PCMCI / PCMCI+.
+
+#### `class MemberDiagnostic` — Zero-training residual diagnostic for one non-exchangeable ensemble member.
+
+#### `class EnsembleAuditReport` — Output of :class:`EnsembleDecomposer` (inspired by 2309.04452 & 2412.09583).
+
+- `to_dict()`
+
+#### `class DualSelectionResult` — Separate location (mu) and dispersion (sigma) selections (MIXSAMOS-GB).
+
+- `to_dict()`
 
 #### `class FeatureAuditReport` — Unified output of :class:`FeatureAuditPipeline`.
 
